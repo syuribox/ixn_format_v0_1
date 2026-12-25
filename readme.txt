@@ -4,11 +4,9 @@
 
 　当IXN提案書、IXN形式プロジェクトは CC0 相当で運用されています。
 
-　提案書本体は
-　　ver0.1 ： ixn_format_v0_1_draft_1.txt
-　メモは
-　　ver0.1 ： ixn_format_memo_v0_1.txt
-　それぞれご覧ください。
+　サイト　githubioで公開されています。
+
+　https://syuribox.github.io/ixn_format_v0_1/
 
 # 命名規則
 
