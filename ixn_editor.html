@@ -1025,8 +1025,18 @@ function initTheme() {
         <span id="stat-episodes">0話</span> ／
         <span id="stat-chars-no-space">0文字（空白除く）</span> ／
         <span id="stat-chars-total">0文字（全体）</span>
-        <br><br><br><br><br>　
       </div>
+      <div id="head-datas-area" style="margin-top:16px; padding-top:12px; border-top:1px solid var(--border-light);">
+        <label>作品拡張データ（ヘッダー部）</label>
+        <div id="head-datas-list"></div>
+        <button type="button" class="small secondary" onclick="ixnEditor.addDataField('head')">＋ 追加</button>
+      </div>
+      <div id="last-datas-area" style="margin-top:12px;">
+        <label>作品拡張データ（末尾）</label>
+        <div id="last-datas-list"></div>
+        <button type="button" class="small secondary" onclick="ixnEditor.addDataField('last')">＋ 追加</button>
+      </div>
+      <br><br><br><br><br>　
     </div>
   </div>
 
@@ -1110,6 +1120,12 @@ function initTheme() {
                 <button class="small secondary" onclick="ixnEditor.openTemplate('afterword')">定型文</button>
                 <button class="small secondary" onclick="$('ep-afterword').value=''">クリア</button>
               <textarea id="ep-afterword" rows="3" oninput="ixnEditor.onDetailInput()"></textarea>
+              <hr>
+              <div id="episode-datas-area" style="margin-top:16px; padding-top:12px; border-top:1px solid var(--border-light);">
+                <label>この話の拡張データ</label>
+                <div id="episode-datas-list"></div>
+                <button type="button" class="small secondary" onclick="ixnEditor.addDataField('episode')">＋ 追加</button>
+              </div>
               <br><br><br><br>　
             </div>
             <div id="detail-preview" style="display:none; padding:0; margin:0;">
@@ -1516,6 +1532,7 @@ window.ixnEditor = {
   registeredExtensions,
 
   addCustomTemplate,
+  addDataField,
   addEmptyTag,
   addExtensionFromUrl,
   addRule,
@@ -1589,6 +1606,7 @@ window.ixnEditor = {
   selectNextEpisode,
   selectPrevEpisode,
   setCalMode,
+  setDetailDirty,
   setDetailMode,
   setEpDateEdit,
   setEpDateNow,
@@ -1610,6 +1628,8 @@ window.ixnEditor = {
   undo,
   updateCharCounts,
   updateConvertExample,
+  updateDataContent,
+  updateDataName,
   updateNumberingDesc,
   updateNumberingExample,
   updateRuleFields,
@@ -1848,6 +1868,75 @@ function updateMetaStats() {
   $('stat-chars-total').textContent = total.toLocaleString() + '文字（全体）';
 }
 
+function renderDataList(containerId, list) {
+  const box = $(containerId);
+  if (!box) return;
+  box.innerHTML = '';
+  (list || []).forEach((d, i) => {
+    const row = document.createElement('div');
+    row.style.marginBottom = '8px';
+    row.innerHTML = `
+      <div style="display:flex; gap:4px; align-items:center;">
+        <input type="text" value="${escapeHtml(d.name || '')}" 
+               style="flex:1;" oninput="ixnEditor.setDetailDirty(true)" 
+               placeholder="datas-メモ">
+        <button class="small secondary" onclick="this.closest('div').parentNode.remove(); ixnEditor.setDetailDirty(true)">×</button>
+      </div>
+      <textarea rows="3" style="width:100%; margin-top:4px;" 
+                oninput="ixnEditor.setDetailDirty(true)">${escapeHtml(d.content || '')}</textarea>
+    `;
+    box.appendChild(row);
+  });
+}
+function addDataField(kind) {
+  const containerId = kind === 'head' ? 'head-datas-list' 
+                    : kind === 'last' ? 'last-datas-list' 
+                    : 'episode-datas-list';
+  const box = $(containerId);
+  if (!box) return;
+
+  const row = document.createElement('div');
+  row.style.marginBottom = '8px';
+  row.innerHTML = `
+    <div style="display:flex; gap:4px; align-items:center;">
+      <input type="text" value="datas-" style="flex:1;" 
+             oninput="ixnEditor.updateDataName()" placeholder="datas-メモ">
+      <button class="small secondary" onclick="this.closest('div').parentNode.remove(); ixnEditor.setDetailDirty(true)">×</button>
+    </div>
+    <textarea rows="3" style="width:100%; margin-top:4px;" 
+              oninput="ixnEditor.setDetailDirty(true)"></textarea>
+  `;
+  box.appendChild(row);
+  setDetailDirty(true);
+}
+
+function updateDataName() {
+  setDetailDirty(true);
+}
+
+function updateDataContent() {
+  setDetailDirty(true);
+}
+
+function getDataList(containerId) {
+  if (containerId === 'head-datas-list') return novel.headDatas;
+  if (containerId === 'last-datas-list') return novel.lastDatas;
+  if (containerId === 'episode-datas-list' && selectedIndex >= 0) {
+    return novel.items[selectedIndex]?.datas;
+  }
+  return null;
+}
+
+function updateDataName(containerId, index, value) {
+  detailDirty = true;
+  $('save-detail-btn').disabled = false;
+}
+
+function updateDataContent(containerId, index, value) {
+  detailDirty = true;
+  $('save-detail-btn').disabled = false;
+}
+
 function setReserveTab(tab) {
   $('load-tab').style.display = tab === 'load' ? 'block' : 'none';
   $('rule-tab').style.display = tab === 'rule' ? 'block' : 'none';
@@ -1893,19 +1982,52 @@ async function autoDetectLoad(file) {
   const name = file.name.toLowerCase();
   const isZip = name.endsWith('.zip') || name.endsWith('.ixz') || (file.type || '').includes('zip');
   const results = [];
-
-  // 本体形式
+  // 本体形式（テキスト）
   if (!isZip && (name.endsWith('.ixn') || name.endsWith('.txt'))) {
-    // IXNテキストは中身で軽く見る（必要なら）
+    try {
+      const r = await ixnFormat.detect(file, { isZip:false });
+      if (r && r.score > 0) {
+        results.push({
+          id: 'ixn_txt',
+          label: 'IXN形式',
+          score: r.score || 99,
+          reason: r.reason || 'IXNヘッダー',
+          builtin: true
+        });
+      }
+    } catch (e) {
+      console.warn('IXN detect failed:', e);
+    }
   }
+  // 本体形式（ZIP）
   if (isZip && (name.endsWith('.ixz') || name.endsWith('.zip'))) {
     try {
-      const zip = await JSZip.loadAsync(file);
-      const files = Object.keys(zip.files);
-      if (files.some(f => f.endsWith('ixn_v0_1.txt'))) {
-        results.push({ id: 'ixn_zip', label: 'IXZ形式', score: 95, reason: 'ixn_v0_1.txt', builtin: true });
+      const r = await ixnFormat.detect(file, { isZip:true });
+      if (r && r.score > 0) {
+        results.push({
+          id: 'ixn_zip',
+          label: 'IXZ形式',
+          score: r.score || 95,
+          reason: r.reason || 'ixn_v0_1.txt',
+          builtin: true
+        });
+      } else {
+        // 従来の簡易チェック（フォールバック）
+        const zip = await JSZip.loadAsync(file);
+        const files = Object.keys(zip.files);
+        if (files.some(f => f.endsWith('ixn_v0_1.txt'))) {
+          results.push({
+            id: 'ixn_zip',
+            label: 'IXZ形式',
+            score: 90,
+            reason: 'ixn_v0_1.txt',
+            builtin: true
+          });
+        }
       }
-    } catch {}
+    } catch (e) {
+      console.warn('IXZ detect failed:', e);
+    }
   }
 
   for (const entry of pluginRegistry.load) {
@@ -1997,37 +2119,6 @@ function showCandidateDialog(candidates, isZip) {
 
 function closeDetectModal() {
   $('detect-modal').classList.remove('active');
-}
-
-function showManualSelect(file) {
-  const sel = $('load-file-type');
-  sel.style.display = 'inline-block';
-  // 確認ボタンを一時的に追加
-  let btn = document.getElementById('manual-load-confirm');
-  if (!btn) {
-    btn = document.createElement('button');
-    btn.id = 'manual-load-confirm';
-    btn.textContent = 'この形式で読み込む';
-    btn.style.marginLeft = '8px';
-    sel.parentNode.insertBefore(btn, sel.nextSibling);
-  }
-  btn.style.display = 'inline-block';
-  btn.onclick = async () => {
-    const typeId = sel.value;
-    const wantsZip = typeId === 'ixn_zip' || typeId.includes('zip');
-
-    if (wantsZip) {
-      const ok = await isZipMagic(file);
-      if (!ok) {
-        setStatus('このファイルはZIP形式ではありません（PKヘッダなし）', true);
-        return;
-      }
-    }
-    const label = sel.options[sel.selectedIndex]?.text || typeId;
-    await openWithType(file, typeId, wantsZip, label);
-    cleanupManualSelect();
-  };
-  setStatus('形式を選択してから「この形式で読み込む」を押してください');
 }
 
 function cleanupManualSelect() {
@@ -2338,6 +2429,8 @@ function loadToUI() {
   $('catchphrase').value = novel.catchphrase || '';
   $('synopsis').value = novel.synopsis || '';
   $('tags').value = novel.tags || '';
+  renderDataList('head-datas-list', novel.headDatas);
+  renderDataList('last-datas-list', novel.lastDatas);
   updateCharCounts();
   updateTitleBar();
   updateTagCount();
@@ -2460,12 +2553,17 @@ function getEpisodeNumberFromItem(ep) {
 
 function selectItemRender(idx) {
   selectItem(idx);
+  const it = novel.items[selectedIndex];
+  if (it && it.etype === 'episode') {
+    renderDataList('episode-datas-list', it.datas || []);
+  } else {
+    renderDataList('episode-datas-list', []);
+  }
   if (detailMode === 'preview') {
     renderPreview();
     scrollPreviewToTop();
   }
 }
-
 function selectItem(idx) {
   const pages = novel.items;
   if (pages[idx]?.etype !== 'episode') return;
@@ -2562,12 +2660,32 @@ function saveDetail() {
       break;
     }
   }
+  if (ep.etype === 'episode') {
+    ep.datas = collectDataList('episode-datas-list');
+  }
 
   setItemFlagsParts(ep);
   setDetailDirty(false);
   renderItemList();
   updateMetaStats();
   setStatus('話を更新しました');
+}
+
+function collectDataList(containerId) {
+  const box = $(containerId);
+  if (!box) return [];
+  const items = [];
+  box.querySelectorAll('div').forEach(row => {
+    const nameInput = row.querySelector('input[type="text"]');
+    const contentArea = row.querySelector('textarea');
+    if (nameInput) {
+      items.push({
+        name: nameInput.value,
+        content: contentArea ? contentArea.value : ''
+      });
+    }
+  });
+  return items;
 }
 
 function clearEpReserve() {
@@ -3863,30 +3981,29 @@ function openConvertTextDialog(targetId) {
 
 function changeConvertTextMode() {
   const mode = $('text-convert-mode').value;
-  const entry = getPluginTypeId('flag', mode);
-  if (entry) {
-    $('text-convert-mode').textContent = entry.message;
+  const entry = getPluginTypeId('convert', mode);
+  const msg = $('convert-message');
+  if (!msg) return;
+
+  if (entry && entry.plugin.message) {
+    msg.textContent = entry.plugin.message;
+  } else {
+    msg.textContent = '（説明なし）';
   }
 }
-
 function executeTextConvert() {
   if (!convertTargetId) return;
-
   const textarea = $(convertTargetId);
   const mode = $('text-convert-mode').value;
-  const entry = getPluginTypeId('flag', mode);
-
+  const entry = getPluginTypeId('convert', mode);
   if (!textarea || !entry) {
     $('convert-text-modal').classList.remove('active');
     return;
   }
-
   const start = textarea.selectionStart;
   const end = textarea.selectionEnd;
   const fullText = textarea.value;
-
   let targetText, replaceStart, replaceEnd;
-
   if (start === end) {
     // 未選択 → 全体
     targetText = fullText;
@@ -3898,22 +4015,25 @@ function executeTextConvert() {
     replaceStart = start;
     replaceEnd = end;
   }
-
   const converted = entry.plugin.converter(targetText);
   const before = fullText.substring(0, replaceStart);
   const after = fullText.substring(replaceEnd);
-
   textarea.value = before + converted + after;
-
   // 選択範囲を維持
   const newEnd = replaceStart + converted.length;
   textarea.setSelectionRange(replaceStart, newEnd);
-
   // 変更通知（既存のoninputを呼ぶ）
   textarea.dispatchEvent(new Event('input', { bubbles: true }));
-
   $('convert-text-modal').classList.remove('active');
   convertTargetId = null;
+  // 結果メッセージ
+  if (targetText === converted) {
+    setStatus('変換しました（変化なし）');
+  } else {
+    const diff = converted.length - targetText.length;
+    const sign = diff > 0 ? '+' : '';
+    setStatus(`変換しました（増減 ${sign}${diff}文字）`);
+  }
 }
 
 function loadCustomTemplates() {
@@ -4092,6 +4212,7 @@ function selectPrevEpisode(doScroll = true) {
   for (let i = selectedIndex - 1; i >= 0; i--) {
     if (novel.items[i].etype === 'episode') {
       selectItem(i);
+      renderDataList('episode-datas-list', novel.items[i].datas || []);
       setDetailMode(detailMode);
       if (detailMode === 'preview' && doScroll) scrollPreviewToTop();
       return;
@@ -4104,6 +4225,7 @@ function selectNextEpisode(doScroll = true) {
   for (let i = selectedIndex + 1; i < novel.items.length; i++) {
     if (novel.items[i].etype === 'episode') {
       selectItem(i);
+      renderDataList('episode-datas-list', novel.items[i].datas || []);
       setDetailMode(detailMode);
       if (detailMode === 'preview' && doScroll) scrollPreviewToTop();
       return;
@@ -4383,39 +4505,6 @@ async function loadOutlineFromFile(file) {
   }
 }
 
-async function autoDetectLoad(file) {
-  const name = file.name.toLowerCase();
-  const isZip = name.endsWith('.zip') || name.endsWith('.ixz') || (file.type || '').includes('zip');
-
-  const results = [];
-
-  // 本体形式（IXN / IXZ）も簡易スコア
-  if (name.endsWith('.ixn') || name.endsWith('.ixz')) {
-    results.push({ id: name.endsWith('.ixz') ? 'ixn_zip' : 'ixn_txt', score: 90, label: 'IXN形式', builtin: true });
-  }
-
-  for (const entry of pluginRegistry.load) {
-    if (!entry.enabled || typeof entry.plugin.detect !== 'function') continue;
-    try {
-      const r = await entry.plugin.detect(file, { isZip });
-      if (r && r.score > 0) {
-        results.push({
-          id: entry.idName,
-          label: entry.plugin.label,
-          score: r.score,
-          reason: r.reason || '',
-          entry
-        });
-      }
-    } catch (e) {
-      console.warn('detect error', entry.idName, e);
-    }
-  }
-
-  results.sort((a, b) => b.score - a.score);
-  return { isZip, results };
-}
-
 async function loadWithDetected(file, detected) {
   const top = detected.results[0];
   if (!top || top.score < 40) {
@@ -4503,7 +4592,7 @@ async function eventFileInput(input, isZip = false, opts = {}) {
       } else {
         text = typeof input === 'string' ? input : await input.text();
       }
-      novel = IxnFormat.parse(text);
+      novel = ixnFormat.parse(text);
     } else {
       // プラグインに委譲
       const entry = getPluginTypeId('load', ftype);
@@ -4890,7 +4979,7 @@ async function setSearchOrReplace(isReplace) {
   if (html.length === 0) {
     $('grep-list').innerHTML = '<div style="padding-bottom: 100px;">結果：見つかりませんでした。</div>';
   } else {
-    html.push(`<hr><div style="padding-bottom: 100px;">結果：全部で合計${countPostions}件／${countLines}行見つかりました。</div>`)
+    html.push(`<hr><div style="padding-bottom: 100px;">結果：全部で合計${countPosition}件／${countLines}行見つかりました。</div>`)
     $('grep-list').innerHTML = html.join('');
   }
   return true;
@@ -5097,6 +5186,8 @@ function openDownloadSelect() {
     customAlert(error);
     return;
   }
+  novel.headDatas = collectDataList('head-datas-list');
+  novel.lastDatas = collectDataList('last-datas-list');
 
   // デフォルトファイル名を生成
   const defaultName = ($('title').value || 'untitled')
@@ -6348,7 +6439,7 @@ function registerPlugin(ptype, plugin) {
     idName: plugin.idName,
     label: plugin.label || plugin.idName,
     enabled: plugin.enabled !== false,  // デフォルト true
-    order: plugin.order ?? 1000,
+    order: plugin.order ?? 99999,
     plugin
   };
   ixnEditor.pluginRegistry[ptype].push(entry);

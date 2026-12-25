@@ -530,7 +530,7 @@ em {
 
   function textToHtml(text) {
     if (!text) return '';
-    html = ixnUtil.processMarkup(text).replaceAll(/\n/g, '<br>');
+    const html = ixnUtil.processMarkup(text).replaceAll(/\n/g, '<br>');
     return html;
   }
 })();
