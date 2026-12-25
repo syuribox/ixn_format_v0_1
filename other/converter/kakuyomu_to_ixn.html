@@ -1,0 +1,351 @@
+﻿<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>カクヨム → IXN形式 変換ツール</title>
+<link rel="icon" href="ixn-icon.png">
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Hiragino Kaku Gothic ProN", Meiryo, sans-serif;
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 20px;
+    background: #f8f9fa;
+    color: #333;
+  }
+  h1 { font-size: 1.6rem; margin-bottom: 0.5rem; }
+  p.desc { color: #666; margin-top: 0; }
+  .container { display: flex; gap: 20px; flex-wrap: wrap; }
+  .panel { flex: 1; min-width: 320px; }
+  textarea {
+    width: 100%;
+    height: 420px;
+    font-family: "Consolas", "Monaco", "Courier New", monospace;
+    font-size: 13px;
+    padding: 10px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    resize: vertical;
+  }
+  .controls { margin: 12px 0; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  button, .file-label {
+    padding: 8px 16px;
+    background: #0066cc;
+    color: white;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 14px;
+  }
+  button:hover, .file-label:hover { background: #0052a3; }
+  button.secondary { background: #6c757d; }
+  button.secondary:hover { background: #5a6268; }
+  .status { margin: 8px 0; color: #28a745; font-weight: bold; min-height: 1.2em; white-space: pre-wrap; }
+  .status.error { color: #dc3545; }
+  input[type="file"] { display: none; }
+  .info { font-size: 0.85rem; color: #555; margin-top: 8px; }
+</style>
+</head>
+<body>
+  <div style="margin: 4px 0 8px; font-size:14px;"><a href="index.html">[index]</a></div>
+  <h1>カクヨムエクスポート → IXN形式変換</h1>
+  <p class="desc">カクヨムのエクスポートZIP（about.txt + episode_XXXX.txt）を、IX小説フォーマット ver0.1 に変換します。<br>※前書き・後書きは未対応（本文に含めて出力）</p>
+
+  <div class="container">
+    <div class="panel">
+      <h3>入力（カクヨムZIP）</h3>
+      <div class="controls">
+        <label class="file-label">ZIPファイルを選択
+          <input type="file" id="fileInput" accept=".zip,application/zip">
+        </label>
+        <button onclick="convert()">変換する</button>
+        <button class="secondary" onclick="clearAll()">クリア</button>
+      </div>
+      <textarea id="input" readonly placeholder="ZIPを選択すると、解析結果の概要がここに表示されます"></textarea>
+    </div>
+
+    <div class="panel">
+      <h3>出力（IXN形式）</h3>
+      <div class="controls">
+        <button onclick="copyOutput()">コピー</button>
+        <button onclick="downloadOutput()">ダウンロード (.txt)</button>
+      </div>
+      <div class="status" id="status"></div>
+      <textarea id="output" readonly placeholder="変換結果がここに表示されます"></textarea>
+      <div class="info">
+        ・about.txt からタイトル・キャッチコピー・紹介文・タグを取得<br>
+        ・目次から章タイトルを解析<br>
+        ・各話の本文は【本文】以降をすべて本文として出力（後書き分離なし）<br>
+        ・改行はCRLF
+      </div>
+    </div>
+  </div>
+
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+
+<script>
+const inputEl = document.getElementById('input');
+const outputEl = document.getElementById('output');
+const statusEl = document.getElementById('status');
+const fileInput = document.getElementById('fileInput');
+
+let parsedData = null;
+
+fileInput.addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+
+  setStatus(`読み込み中: ${file.name}...`);
+  inputEl.value = '';
+  outputEl.value = '';
+  parsedData = null;
+
+  try {
+    const zip = await JSZip.loadAsync(file);
+    const files = Object.keys(zip.files).filter(name => !zip.files[name].dir);
+
+    const aboutPath = files.find(name => name.toLowerCase().endsWith('about.txt'));
+    if (!aboutPath) {
+      setStatus('ZIP内に about.txt が見つかりませんでした', true);
+      return;
+    }
+
+    const episodePaths = files
+      .filter(name => /episode_\d+\.txt$/i.test(name))
+      .sort((a, b) => {
+        const na = parseInt(a.match(/episode_(\d+)/i)[1], 10);
+        const nb = parseInt(b.match(/episode_(\d+)/i)[1], 10);
+        return na - nb;
+      });
+
+    if (episodePaths.length === 0) {
+      setStatus('ZIP内に episode_XXXX.txt が見つかりませんでした', true);
+      return;
+    }
+
+    const aboutText = await zip.file(aboutPath).async('text');
+    const episodes = [];
+    for (const path of episodePaths) {
+      const text = await zip.file(path).async('text');
+      episodes.push({ path, text });
+    }
+
+    parsedData = parseKakuyomu(aboutText, episodes);
+    inputEl.value = `タイトル: ${parsedData.title}\n話数: ${parsedData.episodes.length}\nタグ: ${parsedData.tags}`;
+    setStatus(`ZIP読み込み完了: ${episodePaths.length}話`);
+  } catch (err) {
+    console.error(err);
+    setStatus('読み込みエラー: ' + err.message, true);
+  }
+});
+
+function clearAll() {
+  inputEl.value = '';
+  outputEl.value = '';
+  statusEl.textContent = '';
+  fileInput.value = '';
+  parsedData = null;
+}
+
+function setStatus(msg, isError = false) {
+  statusEl.textContent = msg;
+  statusEl.className = isError ? 'status error' : 'status';
+}
+
+function regexMatchIndex(text, marker, startIdx)
+{
+  const re = new RegExp(marker);
+  const arr = re.exec(text.substr(startIdx));
+  const result = arr ? [arr.index + startIdx, arr[0].length] : [-1, 0];
+  console.log(marker + result[0] + ',' + result[1]);
+  return result;
+}
+
+function extractBlock(text, startMarker, nextMarkers = []) {
+  const startIdx = regexMatchIndex(text, startMarker, 0);
+  if (startIdx[0] === -1) return '';
+  let contentStart = startIdx[0] + startIdx[1];
+  while (contentStart < text.length && (text[contentStart] === '\n')) {
+    contentStart++;
+  }
+  let endIdx = text.length;
+  for (const marker of nextMarkers) {
+    const idx = regexMatchIndex(text, marker, contentStart);
+    if (idx[0] !== -1 && idx[0] < endIdx) endIdx = idx[0];
+  }
+  return text.substring(contentStart, endIdx).replace(/[\n]+$/, '');
+}
+
+function parseKakuyomu(aboutText, episodeFiles) {
+  aboutText = aboutText.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+
+  const result = {
+    title: '',
+    catchphrase: '',
+    synopsis: '',
+    tags: '',
+    episodes: []
+  };
+
+  result.title = extractBlock(aboutText, '【タイトル】', ['\n【作者名】', '\n【連載状態】', '\n【ジャンル】']).trim();
+  result.catchphrase = extractBlock(aboutText, '\n【キャッチコピー】', ['\n【紹介文（', '\n【タグ】', '\n【イメージカラー】']).trim();
+  result.synopsis = extractBlock(aboutText, '\n【紹介文（(\\d{1,10})行）】', ['\n【タグ】', '\n【イメージカラー】', '\n【作成日時】']).trim();
+
+  const tagBlock = extractBlock(aboutText, '\n【タグ】', ['\n【イメージカラー】', '\n【作成日時】', '\n【公開日時】']);
+  const tags = tagBlock.split('\n')
+    .map(line => line.replace(/^-\s*/, '').trim())
+    .filter(t => t);
+  result.tags = tags.join(' ');
+
+  // 目次から章を解析
+  const tocBlock = extractBlock(aboutText, '\n【目次】', []);
+  const chapterMap = [];
+  let currentChapter = '';
+  tocBlock.split('\n').forEach(line => {
+    const chMatch = line.match(/^§\s*(.+)/);
+    if (chMatch) {
+      currentChapter = chMatch[1].trim();
+    }
+    const epMatch = line.match(/^\s*(\d+)\.\s+(.+)/);
+    if (epMatch && currentChapter) {
+      const epNum = parseInt(epMatch[1], 10);
+      chapterMap[epNum] = currentChapter;
+    }
+  });
+
+  episodeFiles.forEach((ef, index) => {
+    const text = ef.text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    const epNum = index + 1;
+
+    const title = extractBlock(text, '【タイトル】\n', ['\n【公開状態】\n', '\n【作成日時】\n']).trim();
+
+    let body = '';
+    const bodyStartMarker = text.match(/\n【本文（[^】]+）】/);
+    if (bodyStartMarker) {
+      const startIdx = text.indexOf(bodyStartMarker[0]) + bodyStartMarker[0].length;
+      body = text.substring(startIdx).replace(/^[ \t\r\\n]*\n/, '').replace(/[\r\n]+$/, '');
+    }
+
+    result.episodes.push({
+      number: epNum,
+      title: title || `第${epNum}話`,
+      chapter: chapterMap[epNum] || '',
+      body: body
+    });
+  });
+
+  return result;
+}
+
+function toIXN(data) {
+  const lines = [];
+  const CRLF = '\r\n';
+
+  lines.push('【■IX小説フォーマットver0.1】');
+  lines.push('【■タイトル】');
+  lines.push(data.title || '（タイトルなし）');
+  if (data.catchphrase) {
+    lines.push('【■キャッチコピー】');
+    lines.push(data.catchphrase);
+  }
+  if (data.synopsis) {
+    lines.push('【■あらすじ】');
+    lines.push(data.synopsis);
+  }
+  if (data.tags) {
+    lines.push('【■タグ】');
+    lines.push(data.tags);
+  }
+
+  let lastChapter = '';
+  for (const ep of data.episodes) {
+    if (ep.chapter && ep.chapter !== lastChapter) {
+      lines.push('【■章タイトル】');
+      lines.push(ep.chapter);
+      lastChapter = ep.chapter;
+    }
+    lines.push('【■話タイトル】');
+    lines.push(ep.title);
+    lines.push('【■本文】');
+    lines.push(ep.body || '');
+  }
+
+  return lines.join(CRLF) + CRLF;
+}
+
+function convert() {
+  if (!parsedData) {
+    setStatus('先にZIPファイルを選択してください', true);
+    return;
+  }
+  try {
+    const ixn = toIXN(parsedData);
+    outputEl.value = ixn;
+    setStatus(`変換完了: ${parsedData.episodes.length}話`);
+  } catch (err) {
+    console.error(err);
+    setStatus('変換エラー: ' + err.message, true);
+  }
+}
+
+function copyOutput() {
+  if (!outputEl.value) {
+    setStatus('コピーする内容がありません', true);
+    return;
+  }
+  if (navigator.clipboard) {
+    navigator.clipboard.writeText(outputEl.value).then(() => {
+      setStatus('クリップボードにコピーしました');
+    });
+  } else {
+    outputEl.select();
+    document.execCommand('copy');
+    setStatus('コピーしました');
+  }
+}
+
+// 禁止文字を全角に変換
+function toSafeFilename(title) {
+  if (!title) return 'kakuyomu';
+  const map = {
+    '\\': '＼',
+    '/': '／',
+    ':': '：',
+    '*': '＊',
+    '?': '？',
+    '"': '”',
+    '<': '＜',
+    '>': '＞',
+    '|': '｜'
+  };
+  let safe = title.replace(/[\\/:*?"<>|]/g, ch => map[ch] || ch);
+  // 制御文字やその他危険な文字も除去
+  safe = safe.replace(/[\x00-\x1f\x7f]/g, '');
+  return safe.substring(0, 30);
+}
+
+function downloadOutput() {
+  if (!outputEl.value) {
+    setStatus('ダウンロードする内容がありません', true);
+    return;
+  }
+  const blob = new Blob([outputEl.value], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+
+  const safeTitle = toSafeFilename(parsedData?.title);
+  const filename = `${safeTitle}_ixn.txt`;
+
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  setStatus(`ダウンロード開始: ${filename}`);
+}
+</script>
+</body>
+</html>

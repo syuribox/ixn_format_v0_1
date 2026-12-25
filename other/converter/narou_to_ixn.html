@@ -1,0 +1,317 @@
+﻿<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>なろう to IXN形式 変換ツール</title>
+<link rel="icon" href="ixn-icon.png">
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Hiragino Kaku Gothic ProN", Meiryo, sans-serif;
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 20px;
+    background: #f8f9fa;
+    color: #333;
+  }
+  h1 { font-size: 1.6rem; margin-bottom: 0.5rem; }
+  p.desc { color: #666; margin-top: 0; }
+  .container { display: flex; gap: 20px; flex-wrap: wrap; }
+  .panel { flex: 1; min-width: 320px; }
+  textarea {
+    width: 100%;
+    height: 420px;
+    font-family: "Consolas", "Monaco", "Courier New", monospace;
+    font-size: 13px;
+    padding: 10px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    resize: vertical;
+  }
+  .controls { margin: 12px 0; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  button, .file-label {
+    padding: 8px 16px;
+    background: #0066cc;
+    color: white;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 14px;
+  }
+  button:hover, .file-label:hover { background: #0052a3; }
+  button.secondary { background: #6c757d; }
+  button.secondary:hover { background: #5a6268; }
+  .status { margin: 8px 0; color: #28a745; font-weight: bold; min-height: 1.2em; }
+  .status.error { color: #dc3545; }
+  input[type="file"] { display: none; }
+  .info { font-size: 0.85rem; color: #555; margin-top: 8px; }
+</style>
+</head>
+<body>
+  <div style="margin: 4px 0 8px; font-size:14px;"><a href="index.html">[index]</a></div>
+  <h1>なろうダウンロードテキスト → IXN形式変換</h1>
+  <p class="desc">小説家になろうの「投稿済み作品テキストダウンロード」形式（.txt / .zip）を、IX小説フォーマット ver0.1 に変換します。<br>前書き・後書き対応版</p>
+
+  <div class="container">
+    <div class="panel">
+      <h3>入力（なろうテキスト / ZIP）</h3>
+      <div class="controls">
+        <label class="file-label">ファイルを選択（.txt / .zip）
+          <input type="file" id="fileInput" accept=".txt,.zip,text/plain,application/zip">
+        </label>
+        <button onclick="convert()">変換する</button>
+        <button class="secondary" onclick="clearAll()">クリア</button>
+      </div>
+      <textarea id="input" placeholder="なろうのテキストをここに貼り付け、または上のボタンで .txt / .zip ファイルを選択してください。"></textarea>
+    </div>
+
+    <div class="panel">
+      <h3>出力（IXN形式）</h3>
+      <div class="controls">
+        <button onclick="copyOutput()">コピー</button>
+        <button onclick="downloadOutput()">ダウンロード (.txt)</button>
+      </div>
+      <div class="status" id="status"></div>
+      <textarea id="output" readonly placeholder="変換結果がここに表示されます"></textarea>
+      <div class="info">
+        ・改行はCRLFを使用<br>
+        ・章タイトルは【第N章】がある場合に出力<br>
+        ・前書き・後書きが存在する場合に出力<br>
+        ・ZIPの場合は中の.txtを自動抽出<br>
+        ・ダウンロードファイル名は「Nコード_ixn.txt」になります
+      </div>
+    </div>
+  </div>
+
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+
+<script>
+const inputEl = document.getElementById('input');
+const outputEl = document.getElementById('output');
+const statusEl = document.getElementById('status');
+const fileInput = document.getElementById('fileInput');
+
+let rawIXN = '';
+
+fileInput.addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+
+  setStatus(`読み込み中: ${file.name}...`);
+
+  try {
+    if (file.name.toLowerCase().endsWith('.zip') || file.type === 'application/zip') {
+      const zip = await JSZip.loadAsync(file);
+      const txtFiles = Object.keys(zip.files).filter(name => 
+        name.toLowerCase().endsWith('.txt') && !zip.files[name].dir
+      );
+
+      if (txtFiles.length === 0) {
+        setStatus('ZIP内に .txt ファイルが見つかりませんでした', true);
+        return;
+      }
+
+      const targetFile = txtFiles[0];
+      const text = await zip.file(targetFile).async('text');
+      inputEl.value = text;
+      setStatus(`ZIPから抽出完了: ${targetFile}（全${txtFiles.length}個中）`);
+    } else {
+      const text = await file.text();
+      inputEl.value = text;
+      setStatus(`ファイル読み込み完了: ${file.name}`);
+    }
+  } catch (err) {
+    console.error(err);
+    setStatus('ファイル読み込みエラー: ' + err.message, true);
+  }
+});
+
+function clearAll() {
+  inputEl.value = '';
+  outputEl.value = '';
+  statusEl.textContent = '';
+  fileInput.value = '';
+  rawIXN = '';
+}
+
+function setStatus(msg, isError = false) {
+  statusEl.textContent = msg;
+  statusEl.className = isError ? 'status error' : 'status';
+}
+
+function extractBlock(text, startMarker, nextMarkers) {
+  const startIdx = text.indexOf(startMarker);
+  if (startIdx === -1) return '';
+  let contentStart = startIdx + startMarker.length;
+  while (contentStart < text.length && (text[contentStart] === '\n' || text[contentStart] === '\r')) {
+    contentStart++;
+  }
+  let endIdx = text.length;
+  for (const marker of nextMarkers) {
+    const idx = text.indexOf(marker, contentStart);
+    if (idx !== -1 && idx < endIdx) endIdx = idx;
+  }
+  let content = text.substring(contentStart, endIdx);
+  return content.replace(/[\r\n]+$/, '');
+}
+
+function trimEnd(text)
+{
+  return text.replace(/\s+$/, '');
+}
+
+function parseNarou(text) {
+  text = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+
+  const result = {
+    ncode: '',
+    title: '',
+    synopsis: '',
+    tags: '',
+    episodes: []
+  };
+
+  const firstEpMatch = text.match(/\n-{10,30} エピソード\d+開始 -{10,30}\n/);
+  const fisrtOldEpMatch = text.match(/\n-{10,30} 第\d+部分開始 -{10,30}\n/);
+  const metaText = firstEpMatch ? text.substring(0, firstEpMatch.index) : (fisrtOldEpMatch ? text.substring(0, fisrtOldEpMatch.index) : text);
+
+  result.ncode = extractBlock(metaText, '\n【Nコード】\n', ['\n【タイトル】\n', '\n【作者名】\n', '\n【種別】\n']).trim();
+  result.title = extractBlock(metaText, '\n【タイトル】\n', ['\n【作者名】\n', '\n【種別】\n', '\n【完結設定】\n', '\n【年齢制限】\n', '\n【ジャンル】\n', '\n【作品に含まれる要素】\n', '\n【キーワード】\n', '\n【あらすじ】\n']).trim();
+  result.synopsis = trimEnd(extractBlock(metaText, '\n【あらすじ】\n', ['\n【掲載エピソード数】\n', '\n【掲載部分数】\n', '\n【初回掲載日時】\n', '\n【最終掲載日時】\n', '\n【感想受付】\n', '\n【レビュー受付】\n', '\n【評価受付】\n', '\n【開示設定】\n', '\n【評価】\n', '\n【収益情報】\n', '-------------------------']));
+  result.tags = extractBlock(metaText, '\n【キーワード】\n', ['\n【あらすじ】\n', '\n【掲載エピソード数】\n', '\n【初回掲載日時】\n']).trim();
+
+  const epRegex = firstEpMatch ? /\n-{10,30} エピソード\d+開始 -{10,30}(?=\n)/g : /\n-{10,30} 第\d+部分開始 -{10,30}(?=\n)/g;
+  const parts = text.split(epRegex);
+  for (let i = 1; i < parts.length; i++) {
+    const epText = parts[i];
+    const ep = { chapter: '', title: '', preface: '', body: '', afterword: '' };
+
+    const chMatch = epText.match(/\n【第(\d+)章】\n([^\n]+)/);
+    if (chMatch) ep.chapter = chMatch[2];
+
+    ep.title = trimEnd(extractBlock(epText, '\n【エピソードタイトル】\n', ['\n【前書き】\n', '\n【本文】\n', '\n【後書き】\n', '\n【リアクション】\n']));
+    if (ep.title == '') {
+      ep.title = trimEnd(extractBlock(epText, '\n【サブタイトル】\n', ['\n【前書き】\n', '\n【本文】\n', '\n【後書き】\n', '\n【リアクション】\n']));
+    }
+
+    // 前書き
+    const preface = extractBlock(epText, '\n【前書き】\n', ['\n【本文】\n', '\n【後書き】\n', '\n【リアクション】\n', '-------------------------', '\n【免責事項】\n']);
+    if (preface) ep.preface = trimEnd(preface);
+
+    ep.body = extractBlock(epText, '\n【本文】\n', ['\n【後書き】\n', '\n【リアクション】\n', '-------------------------', '\n【免責事項】\n']);
+
+    const after = extractBlock(epText, '\n【後書き】\n', ['\n【リアクション】\n', '-------------------------', '\n【免責事項】\n']);
+    if (after) ep.afterword = trimEnd(after);
+
+    if (ep.title || ep.body) result.episodes.push(ep);
+  }
+
+  return result;
+}
+
+function toIXN(data) {
+  const lines = [];
+  const CRLF = '\r\n';
+
+  lines.push('【■IX小説フォーマットver0.1】');
+  lines.push('【■タイトル】');
+  lines.push(data.title || '（タイトルなし）');
+  if (data.synopsis) {
+    lines.push('【■あらすじ】');
+    lines.push(data.synopsis);
+  }
+  if (data.tags) {
+    lines.push('【■タグ】');
+    lines.push(data.tags);
+  }
+
+  let lastChapter = '';
+  for (const ep of data.episodes) {
+    if (ep.chapter && ep.chapter !== lastChapter) {
+      lines.push('【■章タイトル】');
+      lines.push(ep.chapter);
+      lastChapter = ep.chapter;
+    }
+    lines.push('【■話タイトル】');
+    lines.push(ep.title || '（無題）');
+    if (ep.preface) {
+      lines.push('【■前書き】');
+      lines.push(ep.preface);
+    }
+    lines.push('【■本文】');
+    lines.push(ep.body || '');
+    if (ep.afterword) {
+      lines.push('【■後書き】');
+      lines.push(ep.afterword);
+    }
+  }
+
+  return lines.join(CRLF) + CRLF;
+}
+
+function convert() {
+  const text = inputEl.value;
+  if (!text.trim()) {
+    setStatus('入力テキストが空です', true);
+    return;
+  }
+  try {
+    const data = parseNarou(text);
+    if (data.episodes.length === 0) {
+      setStatus('エピソードが見つかりませんでした。形式を確認してください', true);
+      return;
+    }
+    rawIXN = toIXN(data);
+    outputEl.value = rawIXN;
+    const ncodeInfo = data.ncode ? ` / Nコード: ${data.ncode}` : '';
+    setStatus(`変換完了: ${data.episodes.length}話${ncodeInfo}`);
+  } catch (err) {
+    console.error(err);
+    setStatus('変換中にエラーが発生しました: ' + err.message, true);
+  }
+}
+
+function copyOutput() {
+  if (!rawIXN) {
+    setStatus('コピーする内容がありません', true);
+    return;
+  }
+  outputEl.select();
+  document.execCommand('copy');
+  if (navigator.clipboard) {
+    navigator.clipboard.writeText(rawIXN).then(() => {
+      setStatus('クリップボードにコピーしました');
+    }).catch(() => {
+      setStatus('コピーしました（旧方式）');
+    });
+  } else {
+    setStatus('コピーしました');
+  }
+}
+
+function downloadOutput() {
+  if (!rawIXN) {
+    setStatus('ダウンロードする内容がありません', true);
+    return;
+  }
+  const blob = new Blob([rawIXN], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+
+  let ncode = '';
+  const ncodeMatch = inputEl.value.match(/【Nコード】\s*\n\s*([A-Za-z0-9]+)/);
+  if (ncodeMatch) ncode = ncodeMatch[1].trim();
+  const filename = ncode ? `${ncode}_ixn.txt` : 'novel_ixn.txt';
+
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  setStatus(`ダウンロード開始: ${filename}`);
+}
+</script>
+</body>
+</html>

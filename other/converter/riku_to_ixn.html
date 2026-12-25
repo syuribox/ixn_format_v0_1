@@ -1,0 +1,396 @@
+﻿<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RIKU → IXN形式 変換ツール</title>
+<link rel="icon" href="ixn-icon.png">
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Hiragino Kaku Gothic ProN", Meiryo, sans-serif;
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 20px;
+    background: #f8f9fa;
+    color: #333;
+  }
+  h1 { font-size: 1.6rem; margin-bottom: 0.5rem; }
+  p.desc { color: #666; margin-top: 0; }
+  .container { display: flex; gap: 20px; flex-wrap: wrap; }
+  .panel { flex: 1; min-width: 320px; }
+  textarea {
+    width: 100%;
+    height: 420px;
+    font-family: "Consolas", "Monaco", "Courier New", monospace;
+    font-size: 13px;
+    padding: 10px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    resize: vertical;
+  }
+  .controls { margin: 12px 0; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  button, .file-label {
+    padding: 8px 16px;
+    background: #0066cc;
+    color: white;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 14px;
+  }
+  button:hover, .file-label:hover { background: #0052a3; }
+  button.secondary { background: #6c757d; }
+  button.secondary:hover { background: #5a6268; }
+  .status { margin: 8px 0; color: #28a745; font-weight: bold; min-height: 1.2em; white-space: pre-wrap; }
+  .status.error { color: #dc3545; }
+  input[type="file"] { display: none; }
+  .info { font-size: 0.85rem; color: #555; margin-top: 8px; }
+</style>
+</head>
+<body>
+  <div style="margin: 4px 0 8px; font-size:14px;"><a href="index.html">[index]</a></div>
+  <h1>RIKUエクスポート → IXN形式変換</h1>
+  <p class="desc">
+    RIKUのエクスポートZIPをIXN形式に変換します。<br>
+    フォルダを章に変換。先頭の章なしは許容、中間・末尾の章なしには無題ダミー章を挿入します。
+  </p>
+
+  <div class="container">
+    <div class="panel">
+      <h3>入力（RIKU ZIP）</h3>
+      <div class="controls">
+        <label class="file-label">ZIPファイルを選択
+          <input type="file" id="fileInput" accept=".zip,application/zip">
+        </label>
+        <button onclick="convert()">変換する</button>
+        <button class="secondary" onclick="clearAll()">クリア</button>
+      </div>
+      <textarea id="input" readonly placeholder="ZIPを選択すると、解析結果の概要がここに表示されます"></textarea>
+    </div>
+
+    <div class="panel">
+      <h3>出力（IXN形式）</h3>
+      <div class="controls">
+        <button onclick="copyOutput()">コピー</button>
+        <button onclick="downloadOutput()">ダウンロード (.txt)</button>
+      </div>
+      <div class="status" id="status"></div>
+      <textarea id="output" readonly placeholder="変換結果がここに表示されます"></textarea>
+      <div class="info">
+        ・notes配列の順序を保持<br>
+        ・先頭の章なし → そのまま<br>
+        ・中間・末尾の章なし → 無題ダミー章を挿入<br>
+        ・フォルダ → 【■章タイトル】
+      </div>
+    </div>
+  </div>
+
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+
+<script>
+const inputEl = document.getElementById('input');
+const outputEl = document.getElementById('output');
+const statusEl = document.getElementById('status');
+const fileInput = document.getElementById('fileInput');
+
+let parsedData = null;
+let rawIXN = '';   // CRLFを保持した生データ
+
+fileInput.addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+
+  setStatus(`読み込み中: ${file.name}...`);
+  inputEl.value = '';
+  outputEl.value = '';
+  parsedData = null;
+
+  try {
+    const zip = await JSZip.loadAsync(file);
+
+    const metaPath = Object.keys(zip.files).find(name => 
+      name.toLowerCase().endsWith('metadata.json') && !zip.files[name].dir
+    );
+    if (!metaPath) {
+      setStatus('ZIP内に metadata.json が見つかりませんでした', true);
+      return;
+    }
+
+    const metaText = await zip.file(metaPath).async('text');
+    const meta = JSON.parse(metaText);
+
+    const title = meta.project?.name || '（タイトルなし）';
+    const notes = meta.notes || [];
+    const folders = meta.folders || [];
+
+    const folderNameMap = {};
+    for (const f of folders) {
+      if (f.directory) {
+        folderNameMap[f.directory] = f.name || f.directory.split('/').pop();
+      }
+    }
+
+    if (notes.length === 0) {
+      setStatus('metadata.json にノート情報がありません', true);
+      return;
+    }
+
+    const episodes = [];
+    let synopsisRaw = '';
+
+    for (const note of notes) {
+      const filePath = note.file;
+      const noteTitle = (note.title || '').trim();
+
+      if (!filePath || !zip.file(filePath)) continue;
+
+      const content = await zip.file(filePath).async('text');
+      const body = content.replace(/^[ \t\r\n]+|\s+$/g, '');
+
+      const fileBase = filePath.split('/').pop().replace(/\.txt$/i, '');
+      const isSynopsis = 
+        noteTitle === 'あらすじ' || 
+        fileBase === 'あらすじ' || 
+        fileBase.endsWith('_あらすじ') ||
+        fileBase === '0001_あらすじ';
+
+      if (isSynopsis) {
+        synopsisRaw = body;
+        continue;
+      }
+
+      const pathParts = filePath.split('/');
+      const dir = pathParts.slice(0, -1).join('/');
+      const chapter = folderNameMap[dir] || '';
+
+      episodes.push({
+        title: noteTitle || `ノート${episodes.length + 1}`,
+        body: body,
+        reserve: '',
+        chapter: chapter
+      });
+    }
+
+    if (episodes.length === 0) {
+      setStatus('変換可能なノートが見つかりませんでした', true);
+      return;
+    }
+
+    const parsedSyn = parseSynopsis(synopsisRaw);
+    if (parsedSyn.reserveStart && episodes.length > 0) {
+      applyReservations(episodes, parsedSyn.reserveStart, parsedSyn.reserveMode);
+    }
+
+    parsedData = {
+      title,
+      catchphrase: parsedSyn.catchphrase,
+      synopsis: parsedSyn.synopsis,
+      tags: parsedSyn.tags,
+      episodes
+    };
+
+    let info = `タイトル: ${title}\n話数: ${episodes.length}`;
+    if (parsedSyn.synopsis) info += '\nあらすじ: あり';
+    if (parsedSyn.catchphrase) info += '\nキャッチコピー: あり';
+    if (parsedSyn.tags) info += '\nタグ: あり';
+    if (parsedSyn.reserveStart) info += `\n予約投稿: ${parsedSyn.reserveMode === 'weekly' ? '毎週' : '毎日'}`;
+    const chapterCount = new Set(episodes.map(e => e.chapter).filter(Boolean)).size;
+    if (chapterCount > 0) info += `\n章数: ${chapterCount}`;
+    inputEl.value = info;
+    setStatus(`ZIP読み込み完了: ${episodes.length}話`);
+  } catch (err) {
+    console.error(err);
+    setStatus('読み込みエラー: ' + err.message, true);
+  }
+});
+
+function parseSynopsis(raw) {
+  if (!raw) return { synopsis: '', catchphrase: '', tags: '', reserveStart: '', reserveMode: '' };
+
+  const lines = raw.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+  let synopsisLines = [];
+  let catchphrase = '', tags = '', reserveStart = '', reserveMode = '';
+
+  for (const line of lines) {
+    const trim = line.replace(/^\s+/, '');
+    if (trim.startsWith('キャッチコピー：')) {
+      catchphrase = trim.substring('キャッチコピー：'.length).trim();
+    } else if (trim.startsWith('タグ：')) {
+      tags = trim.substring('タグ：'.length).trim().replace(/　/g, ' ').replace(/\t/g, ' ').replace(/ +/g, ' ');
+    } else if (trim.startsWith('予約投稿：毎日1回：')) {
+      reserveStart = trim.substring('予約投稿：毎日1回：'.length).trim();
+      reserveMode = 'daily';
+    } else if (trim.startsWith('予約投稿：毎週1回：')) {
+      reserveStart = trim.substring('予約投稿：毎週1回：'.length).trim();
+      reserveMode = 'weekly';
+    } else {
+      synopsisLines.push(line);
+    }
+  }
+
+  return {
+    synopsis: synopsisLines.join('\n').replace(/\n+$/, '').trim(),
+    catchphrase, tags, reserveStart, reserveMode
+  };
+}
+
+function applyReservations(episodes, reserveStart, mode) {
+  const parts = reserveStart.split('T');
+  if (parts.length !== 2) return;
+  const dateParts = parts[0].split('-');
+  const timeParts = parts[1].split(':');
+  if (dateParts.length !== 3 || timeParts.length < 2) return;
+
+  let y = parseInt(dateParts[0], 10);
+  let m = parseInt(dateParts[1], 10);
+  let d = parseInt(dateParts[2], 10);
+  const hh = timeParts[0].padStart(2, '0');
+  const mm = timeParts[1].padStart(2, '0');
+  const addDays = mode === 'weekly' ? 7 : 1;
+
+  for (const ep of episodes) {
+    const padM = String(m).padStart(2, '0');
+    const padD = String(d).padStart(2, '0');
+    ep.reserve = `${y}-${padM}-${padD}T${hh}:${mm}`;
+
+    d += addDays;
+    const daysInMonth = [31, (y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0)) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1];
+    if (d > daysInMonth) {
+      d = 1;
+      m++;
+      if (m > 12) { m = 1; y++; }
+    }
+  }
+}
+
+function clearAll() {
+  inputEl.value = '';
+  outputEl.value = '';
+  statusEl.textContent = '';
+  fileInput.value = '';
+  parsedData = null;
+}
+
+function setStatus(msg, isError = false) {
+  statusEl.textContent = msg;
+  statusEl.className = isError ? 'status error' : 'status';
+}
+
+function toIXN(data) {
+  const lines = [];
+  const CRLF = '\r\n';
+
+  lines.push('【■IX小説フォーマットver0.1】');
+  lines.push('【■タイトル】');
+  lines.push(data.title || '（タイトルなし）');
+  if (data.catchphrase) {
+    lines.push('【■キャッチコピー】');
+    lines.push(data.catchphrase);
+  }
+  if (data.synopsis) {
+    lines.push('【■あらすじ】');
+    lines.push(data.synopsis);
+  }
+  if (data.tags) {
+    lines.push('【■タグ】');
+    lines.push(data.tags);
+  }
+
+  let lastChapter = null;
+  let hasSeenRealChapter = false;
+  let dummyChapterOpen = false;
+
+  for (const ep of data.episodes) {
+    const currentChapter = ep.chapter || '';
+
+    if (currentChapter) {
+      // 本物の章
+      if (currentChapter !== lastChapter) {
+        lines.push('【■章タイトル】');
+        lines.push(currentChapter);
+        lastChapter = currentChapter;
+        hasSeenRealChapter = true;
+        dummyChapterOpen = false;
+      }
+    } else {
+      // 章なし
+      if (hasSeenRealChapter && !dummyChapterOpen) {
+        // 中間または末尾の章なしグループ → 無題ダミー章を開始
+        lines.push('【■章タイトル】');
+        lines.push('（無題）');
+        lastChapter = '';
+        dummyChapterOpen = true;
+      }
+      // 先頭の章なしは何もしない（dummyChapterOpenもfalseのまま）
+    }
+
+    lines.push('【■話タイトル】');
+    lines.push(ep.title);
+    if (ep.reserve) {
+      lines.push('【■予約投稿】');
+      lines.push(ep.reserve);
+    }
+    lines.push('【■本文】');
+    lines.push(ep.body || '');
+  }
+
+  return lines.join(CRLF) + CRLF;
+}
+
+function convert() {
+  if (!parsedData) {
+    setStatus('先にZIPファイルを選択してください', true);
+    return;
+  }
+  try {
+    rawIXN = toIXN(parsedData);
+    outputEl.value = rawIXN;
+    setStatus(`変換完了: ${parsedData.episodes.length}話`);
+  } catch (err) {
+    console.error(err);
+    setStatus('変換エラー: ' + err.message, true);
+  }
+}
+
+function copyOutput() {
+  if (!rawIXN) {
+    setStatus('コピーする内容がありません', true);
+    return;
+  }
+  if (navigator.clipboard) {
+    navigator.clipboard.writeText(rawIXN).then(() => setStatus('クリップボードにコピーしました'));
+  } else {
+    outputEl.select();
+    document.execCommand('copy');
+    setStatus('コピーしました');
+  }
+}
+
+function toSafeFilename(title) {
+  if (!title) return 'riku';
+  const map = { '\\': '＼', '/': '／', ':': '：', '*': '＊', '?': '？', '"': '”', '<': '＜', '>': '＞', '|': '｜' };
+  let safe = title.replace(/[\\/:*?"<>|]/g, ch => map[ch] || ch);
+  safe = safe.replace(/[\x00-\x1f\x7f]/g, '');
+  return safe.substring(0, 30);
+}
+
+function downloadOutput() {
+  if (!rawIXN) {
+    setStatus('ダウンロードする内容がありません', true);
+    return;
+  }
+  const blob = new Blob([rawIXN], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${toSafeFilename(parsedData?.title)}_ixn.txt`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  setStatus(`ダウンロード開始: ${a.download}`);
+}
+</script>
+</body>
+</html>

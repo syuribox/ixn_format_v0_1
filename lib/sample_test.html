@@ -1,0 +1,22 @@
+﻿<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <!-- License CC0 -->
+  <meta charset="UTF-8">
+  <title>IXN multiLineTrim 単体テスト</title>
+  <style>
+    body { font-family: monospace; white-space: pre; padding: 1em; }
+    #test-results { background: #f4f4f4; padding: 1em; border: 1px solid #ccc; }
+  </style>
+</head>
+<body>
+  <h1>multiLineTrim テスト結果</h1>
+  <div id="test-results"></div>
+  <script src="ixn_util.js"></script>
+  <script src="ixn_util_test.js"></script>
+  <script>
+    testsIxnUtilAll();
+    document.getElementById('test-results').textContent = testsIxnUtil.resultText;
+  </script>
+</body>
+</html>

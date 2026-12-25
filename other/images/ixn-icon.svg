@@ -1,0 +1,19 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400">
+<rect x="15" y="15" width="370" height="370" rx="74" ry="74" fill="#0055aa" />
+<rect x="27" y="27" width="346" height="346" rx="60" ry="60" fill="#ffffff" />
+<rect x="31" y="31" width="338" height="338" rx="56" ry="56" fill="#0055aa" />
+<rect x="90" y="114" width="26" height="4" fill="#ffffff" />
+<rect x="90" y="120" width="26" height="4" fill="#ffffff" />
+<rect x="90" y="126" width="26" height="26" fill="#ffffff" />
+<rect x="90" y="154" width="26" height="12" fill="#ffffff" />
+<path d="M90,168 L116,168 L121,185 L105,225 L101,225 L85,185" fill="#ffffff" />
+<circle cx="103" cy="185" r="6" fill="#333333"/>
+<rect x="101" y="190" width="4" height="35" fill="#333333" />
+<path d="M131,114 L156,114 L181,150 L206,114 L231,114 L181,186 L181,153
+         L231,225 L206,225 L181,189 L156,225 L131,225 L181,153 L181,186" fill="#ffffff" />
+<path d="M240,114 L260,114 L300,181 L300,114 L320,114 L320,224 L300,224
+         L260,157 L260,224 L240,224" fill="#ffffff" />
+<path d="M80,250 Q118,233 196,266 Q260,238 309,248 L311,261 L310,261
+         C277,257 219,272 206,284 L202,288 L192,288
+         C183,268 116,254 78,262" fill="#ffffff" />
+</svg>

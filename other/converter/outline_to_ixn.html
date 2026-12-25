@@ -1,0 +1,525 @@
+﻿<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>アウトライン → IXN形式 変換ツール</title>
+<link rel="icon" href="ixn-icon.png">
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Hiragino Kaku Gothic ProN", Meiryo, sans-serif;
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 20px;
+    background: #f8f9fa;
+    color: #333;
+  }
+  h1 { font-size: 1.6rem; margin-bottom: 0.5rem; }
+  p.desc { color: #666; margin-top: 0; }
+  .container { display: flex; gap: 20px; flex-wrap: wrap; }
+  .panel { flex: 1; min-width: 320px; }
+  textarea {
+    width: 100%;
+    height: 420px;
+    font-family: "Consolas", "Monaco", "Courier New", monospace;
+    font-size: 13px;
+    padding: 10px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    resize: vertical;
+  }
+  .controls { margin: 12px 0; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  button, .file-label, select {
+    padding: 8px 16px;
+    background: #0066cc;
+    color: white;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 14px;
+  }
+  select, input[type="date"], input[type="time"], input[type="text"] { 
+    background: #fff; color: #333; border: 1px solid #ccc; padding: 6px 10px; border-radius: 6px; 
+  }
+  button:hover, .file-label:hover { background: #0052a3; }
+  button.secondary { background: #6c757d; }
+  button.secondary:hover { background: #5a6268; }
+  .status { margin: 8px 0; color: #28a745; font-weight: bold; min-height: 1.2em; white-space: pre-wrap; }
+  .status.error { color: #dc3545; }
+  input[type="file"] { display: none; }
+  .info { font-size: 0.85rem; color: #555; margin-top: 8px; }
+  label { font-size: 14px; }
+  .reserve-box, .custom-box { 
+    margin: 12px 0; padding: 12px; background: #fff; border: 1px solid #ddd; border-radius: 6px; 
+  }
+  .reserve-controls, .custom-controls { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+  .custom-box { display: none; }
+  .custom-box.active { display: block; }
+  #finalDate { margin-top: 8px; font-weight: bold; color: #0066cc; }
+</style>
+</head>
+<body>
+  <div style="margin: 4px 0 8px; font-size:14px;"><a href="index.html">[index]</a></div>
+  <h1>アウトライン → IXN形式変換</h1>
+  <p class="desc">アウトラインテキストをIXN形式に変換します。<br>1行目＝タイトル、その後あらすじ、章・話マーカーで区切り。</p>
+
+  <div class="container">
+    <div class="panel">
+      <h3>入力</h3>
+      <div class="controls">
+        <label class="file-label">TXTを選択
+          <input type="file" id="fileInput" accept=".txt,text/plain">
+        </label>
+        <button onclick="convert()">変換する</button>
+        <button class="secondary" onclick="clearAll()">クリア</button>
+      </div>
+
+      <div style="margin: 8px 0;">
+        <label>プリセット：
+          <select id="presetSelect" onchange="toggleCustom()"></select>
+        </label>
+      </div>
+
+      <!-- ユーザー指定マーカー（前書き・後書き対応） -->
+      <div class="custom-box" id="customBox">
+        <strong>ユーザー指定マーカー</strong>
+        <div class="custom-controls">
+          <label>章マーカー：
+            <input type="text" id="customChapter" value="◆" size="6" placeholder="例: ◆">
+          </label>
+          <label>話マーカー：
+            <input type="text" id="customEpisode" value="■" size="6" placeholder="例: ■">
+          </label>
+          <label>前書きマーカー：
+            <input type="text" id="customPreface" value="" size="6" placeholder="例: 【前】">
+          </label>
+          <label>後書きマーカー：
+            <input type="text" id="customAfterword" value="" size="6" placeholder="例: 【後】">
+          </label>
+        </div>
+        <div class="info" style="margin-top:6px;">
+          ※前書き・後書きマーカーは空欄なら未使用<br>
+          ※各話の中でマーカー行が出たら、それ以降を該当セクションとして切り分けます
+        </div>
+      </div>
+
+      <!-- 投稿予約UI -->
+      <div class="reserve-box">
+        <label>
+          <input type="checkbox" id="useReserve"> 投稿予約を使用する
+        </label>
+        <div class="reserve-controls">
+          <label>
+            <input type="radio" name="reserveMode" value="daily" checked> 毎日
+          </label>
+          <label>
+            <input type="radio" name="reserveMode" value="weekly"> 毎週
+          </label>
+          <label>開始日：
+            <input type="date" id="reserveDate">
+          </label>
+          <label>時刻：
+            <input type="time" id="reserveTime" value="19:00">
+          </label>
+        </div>
+        <div id="finalDate"></div>
+        <div style="margin-top: 10px;">
+          <label>
+            <input type="checkbox" id="completeOnLast"> 最終話で完結
+          </label>
+        </div>
+      </div>
+
+      <textarea id="input" placeholder="ここにアウトラインを貼り付け、またはTXTファイルを選択してください。"></textarea>
+    </div>
+
+    <div class="panel">
+      <h3>出力（IXN形式）</h3>
+      <div class="controls">
+        <button onclick="copyOutput()">コピー</button>
+        <button onclick="downloadOutput()">ダウンロード (.txt)</button>
+      </div>
+      <div class="status" id="status"></div>
+      <textarea id="output" readonly placeholder="変換結果がここに表示されます"></textarea>
+      <div class="info">
+        ・「最終話で完結」をオンにすると最後の話に完結設定を付与<br>
+        ・デフォルトはオフ
+      </div>
+    </div>
+  </div>
+
+<script>
+const PRESETS = [
+  { id: "symbol", name: "記号", chapter: "◆", episode: "■", desc: "◆章 / ■話" },
+  { id: "md_h1h2", name: "マークダウンH1H2", chapter: "# ", episode: "## ", desc: "# 章 / ## 話" },
+  { id: "md_h2h3", name: "マークダウンH2H3", chapter: "## ", episode: "### ", desc: "## 章 / ### 話" },
+  { id: "asterisk", name: "アスタリスク", chapter: "* ", episode: "** ", desc: "* 章 / ** 話" },
+  { id: "zenkaku", name: "全角シャープ", chapter: "＃ ", episode: "＃＃ ", desc: "＃ 章 / ＃＃ 話" },
+  { id: "custom", name: "ユーザー指定", chapter: "", episode: "", desc: "自由入力" }
+];
+
+const inputEl = document.getElementById('input');
+const outputEl = document.getElementById('output');
+const statusEl = document.getElementById('status');
+const fileInput = document.getElementById('fileInput');
+const presetSelect = document.getElementById('presetSelect');
+const customBox = document.getElementById('customBox');
+const customChapterEl = document.getElementById('customChapter');
+const customEpisodeEl = document.getElementById('customEpisode');
+const customPrefaceEl = document.getElementById('customPreface');
+const customAfterwordEl = document.getElementById('customAfterword');
+const useReserveEl = document.getElementById('useReserve');
+const reserveDateEl = document.getElementById('reserveDate');
+const reserveTimeEl = document.getElementById('reserveTime');
+const finalDateEl = document.getElementById('finalDate');
+const completeOnLastEl = document.getElementById('completeOnLast');
+
+let rawIXN = '';
+
+PRESETS.forEach(p => {
+  const opt = document.createElement('option');
+  opt.value = p.id;
+  opt.textContent = `${p.name}（${p.desc}）`;
+  presetSelect.appendChild(opt);
+});
+presetSelect.value = "symbol";
+
+const today = new Date().toISOString().slice(0, 10);
+reserveDateEl.value = today;
+
+function toggleCustom() {
+  customBox.classList.toggle('active', presetSelect.value === 'custom');
+}
+
+fileInput.addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const text = await file.text();
+  inputEl.value = text;
+  extractReserveFromText(text);
+  setStatus(`ファイル読み込み完了: ${file.name}`);
+  finalDateEl.textContent = '';
+});
+
+function clearAll() {
+  inputEl.value = '';
+  outputEl.value = '';
+  statusEl.textContent = '';
+  fileInput.value = '';
+  useReserveEl.checked = false;
+  completeOnLastEl.checked = false;
+  finalDateEl.textContent = '';
+}
+
+function setStatus(msg, isError = false) {
+  statusEl.textContent = msg;
+  statusEl.className = isError ? 'status error' : 'status';
+}
+
+function getMarkers() {
+  if (presetSelect.value === 'custom') {
+    return {
+      chapter: customChapterEl.value,
+      episode: customEpisodeEl.value,
+      preface: customPrefaceEl.value,
+      afterword: customAfterwordEl.value
+    };
+  }
+  const preset = PRESETS.find(p => p.id === presetSelect.value) || PRESETS[0];
+  return { chapter: preset.chapter, episode: preset.episode, preface: '', afterword: '' };
+}
+
+function extractReserveFromText(text) {
+  const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+  for (const line of lines) {
+    const trim = line.replace(/^\s+/, '');
+    if (trim.startsWith('予約投稿：毎日1回：')) {
+      setReserveUI(trim.substring('予約投稿：毎日1回：'.length).trim(), 'daily');
+      return;
+    }
+    if (trim.startsWith('予約投稿：毎週1回：')) {
+      setReserveUI(trim.substring('予約投稿：毎週1回：'.length).trim(), 'weekly');
+      return;
+    }
+  }
+}
+
+function setReserveUI(datetimeStr, mode) {
+  const parts = datetimeStr.split('T');
+  if (parts.length !== 2) return;
+  reserveDateEl.value = parts[0];
+  reserveTimeEl.value = parts[1].substring(0, 5);
+  document.querySelector(`input[name="reserveMode"][value="${mode}"]`).checked = true;
+  useReserveEl.checked = true;
+}
+
+function convert() {
+  const text = inputEl.value;
+  if (!text.trim()) {
+    setStatus('入力が空です', true);
+    return;
+  }
+
+  const markers = getMarkers();
+  const { chapter: chapterMark, episode: episodeMark, preface: prefaceMark, afterword: afterwordMark } = markers;
+
+  if (!chapterMark || !episodeMark) {
+    setStatus('章マーカーと話マーカーを両方入力してください', true);
+    return;
+  }
+  if (chapterMark === episodeMark) {
+    setStatus('エラー: 章マーカーと話マーカーが完全に同じです', true);
+    return;
+  }
+
+  try {
+    const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+    const escapedLines = lines.map(line => line.replace(/^【■(.+?)】$/, '\\【■$1】'));
+
+    const title = escapedLines[0] || '（タイトルなし）';
+    let synopsis = '';
+    let catchphrase = '';
+    let tags = '';
+    const episodes = [];
+    let currentEpisode = null;
+    let currentChapter = '';
+    let inPreamble = true;
+    let currentSection = 'body';
+
+    const markerList = [
+      { etype: 'chapter', mark: chapterMark, len: chapterMark.length },
+      { etype: 'episode', mark: episodeMark, len: episodeMark.length }
+    ];
+    if (prefaceMark) markerList.push({ etype: 'preface', mark: prefaceMark, len: prefaceMark.length });
+    if (afterwordMark) markerList.push({ etype: 'afterword', mark: afterwordMark, len: afterwordMark.length });
+    markerList.sort((a, b) => b.len - a.len);
+
+    for (let i = 1; i < escapedLines.length; i++) {
+      const line = escapedLines[i];
+      let matched = null;
+      for (const m of markerList) {
+        if (line.startsWith(m.mark)) {
+          matched = m;
+          break;
+        }
+      }
+
+      if (matched && matched.type === 'chapter') {
+        inPreamble = false;
+        if (currentEpisode) {
+          finalizeEpisode(currentEpisode);
+          episodes.push(currentEpisode);
+          currentEpisode = null;
+        }
+        currentChapter = line.substring(chapterMark.length).replace(/^\s+/, '');
+        currentSection = 'body';
+      } else if (matched && matched.type === 'episode') {
+        inPreamble = false;
+        if (currentEpisode) {
+          finalizeEpisode(currentEpisode);
+          episodes.push(currentEpisode);
+        }
+        const epTitle = line.substring(episodeMark.length).replace(/^\s+/, '');
+        currentEpisode = { title: epTitle, body: '', preface: '', afterword: '', chapter: currentChapter, reserve: '' };
+        currentChapter = '';
+        currentSection = 'body';
+      } else if (matched && matched.type === 'preface' && currentEpisode) {
+        currentSection = 'preface';
+      } else if (matched && matched.type === 'afterword' && currentEpisode) {
+        currentSection = 'afterword';
+      } else if (inPreamble) {
+        const trim = line.replace(/^\s+/, '');
+        if (trim.startsWith('キャッチコピー：')) {
+          catchphrase = trim.substring('キャッチコピー：'.length).trim();
+        } else if (trim.startsWith('タグ：')) {
+          tags = trim.substring('タグ：'.length).trim().replace(/　/g, ' ').replace(/\t/g, ' ').replace(/ +/g, ' ');
+        } else if (!trim.startsWith('予約投稿：')) {
+          if (synopsis) synopsis += '\n';
+          synopsis += line;
+        }
+      } else if (currentEpisode) {
+        const target = currentSection === 'preface' ? 'preface' : 
+                       currentSection === 'afterword' ? 'afterword' : 'body';
+        if (currentEpisode[target]) currentEpisode[target] += '\n';
+        currentEpisode[target] += line;
+      }
+    }
+    if (currentEpisode) {
+      finalizeEpisode(currentEpisode);
+      episodes.push(currentEpisode);
+    }
+
+    synopsis = synopsis.replace(/\n+$/, '').trim();
+
+    let finalDateText = '';
+    if (useReserveEl.checked && episodes.length > 0) {
+      const mode = document.querySelector('input[name="reserveMode"]:checked').value;
+      const date = reserveDateEl.value;
+      const time = reserveTimeEl.value;
+      if (date && time) {
+        applyReservations(episodes, `${date}T${time}`, mode);
+        if (episodes.length > 0 && episodes[episodes.length - 1].reserve) {
+          const last = episodes[episodes.length - 1].reserve;
+          finalDateText = `最終掲載日: ${last.replace('T', ' ')}（全${episodes.length}話）`;
+        }
+      }
+    }
+    finalDateEl.textContent = finalDateText;
+
+    const data = { 
+      title, 
+      catchphrase, 
+      synopsis, 
+      tags, 
+      episodes,
+      completeOnLast: completeOnLastEl.checked 
+    };
+    rawIXN = toIXN(data);
+    outputEl.value = rawIXN;
+    setStatus(`変換完了: ${episodes.length}話`);
+  } catch (err) {
+    console.error(err);
+    setStatus('変換エラー: ' + err.message, true);
+  }
+}
+
+function finalizeEpisode(ep) {
+  ep.body = (ep.body || '').replace(/\n+$/, '');
+  ep.preface = (ep.preface || '').replace(/\n+$/, '');
+  ep.afterword = (ep.afterword || '').replace(/\n+$/, '');
+}
+
+function applyReservations(episodes, reserveStart, mode) {
+  const parts = reserveStart.split('T');
+  if (parts.length !== 2) return;
+  const dateParts = parts[0].split('-');
+  const timeParts = parts[1].split(':');
+  if (dateParts.length !== 3 || timeParts.length < 2) return;
+
+  let y = parseInt(dateParts[0], 10);
+  let m = parseInt(dateParts[1], 10);
+  let d = parseInt(dateParts[2], 10);
+  const hh = timeParts[0].padStart(2, '0');
+  const mm = timeParts[1].padStart(2, '0');
+  const addDays = mode === 'weekly' ? 7 : 1;
+
+  for (const ep of episodes) {
+    const padM = String(m).padStart(2, '0');
+    const padD = String(d).padStart(2, '0');
+    ep.reserve = `${y}-${padM}-${padD}T${hh}:${mm}`;
+
+    d += addDays;
+    const daysInMonth = [31, (y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0)) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1];
+    if (d > daysInMonth) {
+      d -= daysInMonth;
+      m++;
+      if (m > 12) {
+        m = 1;
+        y++;
+      }
+    }
+  }
+}
+
+function toIXN(data) {
+  const lines = [];
+  const CRLF = '\r\n';
+
+  lines.push('【■IX小説フォーマットver0.1】');
+  lines.push('【■タイトル】');
+  lines.push(data.title || '（タイトルなし）');
+  if (data.catchphrase) {
+    lines.push('【■キャッチコピー】');
+    lines.push(data.catchphrase);
+  }
+  if (data.synopsis) {
+    lines.push('【■あらすじ】');
+    lines.push(data.synopsis);
+  }
+  if (data.tags) {
+    lines.push('【■タグ】');
+    lines.push(data.tags);
+  }
+
+  let lastChapter = '';
+  const eps = data.episodes;
+  for (let i = 0; i < eps.length; i++) {
+    const ep = eps[i];
+    const isLast = i === eps.length - 1;
+
+    if (ep.chapter && ep.chapter !== lastChapter) {
+      lines.push('【■章タイトル】');
+      lines.push(ep.chapter);
+      lastChapter = ep.chapter;
+    }
+    lines.push('【■話タイトル】');
+    lines.push(ep.title);
+    if (ep.reserve) {
+      lines.push('【■予約投稿】');
+      lines.push(ep.reserve);
+    }
+    if (isLast && data.completeOnLast) {
+      lines.push('【■完結設定】');
+      lines.push('完結');
+    }
+    if (ep.preface) {
+      lines.push('【■前書き】');
+      lines.push(ep.preface);
+    }
+    lines.push('【■本文】');
+    lines.push(ep.body || '');
+    if (ep.afterword) {
+      lines.push('【■後書き】');
+      lines.push(ep.afterword);
+    }
+  }
+
+  return lines.join(CRLF) + CRLF;
+}
+
+function copyOutput() {
+  if (!rawIXN) {
+    setStatus('コピーする内容がありません', true);
+    return;
+  }
+  if (navigator.clipboard) {
+    navigator.clipboard.writeText(rawIXN).then(() => setStatus('コピーしました'));
+  } else {
+    outputEl.select();
+    document.execCommand('copy');
+    setStatus('コピーしました');
+  }
+}
+
+function toSafeFilename(title) {
+  if (!title) return 'outline';
+  const map = { '\\':'＼','/':'／',':':'：','*':'＊','?':'？','"':'”','<':'＜','>':'＞','|':'｜' };
+  let safe = title.replace(/[\\/:*?"<>|]/g, ch => map[ch] || ch);
+  safe = safe.replace(/[\x00-\x1f\x7f]/g, '');
+  return safe.substring(0, 30);
+}
+
+function downloadOutput() {
+  if (!rawIXN) {
+    setStatus('ダウンロードする内容がありません', true);
+    return;
+  }
+  const titleMatch = rawIXN.match(/【■タイトル】\r?\n(.+)/);
+  const title = titleMatch ? titleMatch[1] : 'outline';
+  const filename = toSafeFilename(title) + '_ixn.txt';
+
+  const blob = new Blob([rawIXN], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  setStatus(`ダウンロード開始: ${filename}`);
+}
+</script>
+</body>
+</html>

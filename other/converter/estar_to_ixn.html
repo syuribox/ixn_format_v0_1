@@ -1,0 +1,384 @@
+﻿<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>エブリスタPDFテキスト → IXN形式 変換ツール</title>
+<link rel="icon" href="ixn-icon.png">
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Hiragino Kaku Gothic ProN", Meiryo, sans-serif;
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 20px;
+    background: #f8f9fa;
+    color: #333;
+  }
+  h1 { font-size: 1.6rem; margin-bottom: 0.5rem; }
+  p.desc { color: #666; margin-top: 0; }
+  .container { display: flex; gap: 20px; flex-wrap: wrap; }
+  .panel { flex: 1; min-width: 320px; }
+  textarea {
+    width: 100%;
+    height: 420px;
+    font-family: "Consolas", "Monaco", "Courier New", monospace;
+    font-size: 13px;
+    padding: 10px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    resize: vertical;
+  }
+  .controls { margin: 12px 0; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  button, .file-label {
+    padding: 8px 16px;
+    background: #0066cc;
+    color: white;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 14px;
+  }
+  button:hover, .file-label:hover { background: #0052a3; }
+  button.secondary { background: #6c757d; }
+  button.secondary:hover { background: #5a6268; }
+  .status { margin: 8px 0; color: #28a745; font-weight: bold; min-height: 1.2em; }
+  .status.error { color: #dc3545; }
+  input[type="file"] { display: none; }
+  .info { font-size: 0.85rem; color: #555; margin-top: 8px; }
+</style>
+</head>
+<body>
+  <div style="margin: 4px 0 8px; font-size:14px;"><a href="index.html">[index]</a></div>
+  <h1>エブリスタPDFテキスト → IXN形式変換</h1>
+  <p class="desc">エブリスタのPDFテキスト化ファイルをIX小説フォーマット ver0.1 に変換します。<br>全体で連番ページ番号を最初に除去 / フィールド行エスケープ / 全角空白保持</p>
+
+  <div class="container">
+    <div class="panel">
+      <h3>入力（エブリスタPDFテキスト）</h3>
+      <div class="controls">
+        <label class="file-label">ファイルを選択（.txt）
+          <input type="file" id="fileInput" accept=".txt,text/plain">
+        </label>
+        <button onclick="convert()">変換する</button>
+        <button class="secondary" onclick="clearAll()">クリア</button>
+      </div>
+      <textarea id="input" placeholder="エブリスタのPDFテキストをここに貼り付け、または上のボタンで .txt ファイルを選択してください。"></textarea>
+    </div>
+
+    <div class="panel">
+      <h3>出力（IXN形式）</h3>
+      <div class="controls">
+        <button onclick="copyOutput()">コピー</button>
+        <button onclick="downloadOutput()">ダウンロード (.txt)</button>
+      </div>
+      <div class="status" id="status"></div>
+      <textarea id="output" readonly placeholder="変換結果がここに表示されます"></textarea>
+      <div class="info">
+        ・改行はCRLFを使用<br>
+        ・ファイル全体で連番になっている数字行を最初にページ番号として除去<br>
+        ・画像タグはそのまま保持<br>
+        ・本文中の「【■...】」行は行頭に\を付与してエスケープ<br>
+        ・全角空白は保持
+      </div>
+    </div>
+  </div>
+
+<script>
+const inputEl = document.getElementById('input');
+const outputEl = document.getElementById('output');
+const statusEl = document.getElementById('status');
+const fileInput = document.getElementById('fileInput');
+
+let rawIXN = '';
+
+fileInput.addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  setStatus(`読み込み中: ${file.name}...`);
+  try {
+    const text = await file.text();
+    inputEl.value = text;
+    setStatus(`ファイル読み込み完了: ${file.name}`);
+  } catch (err) {
+    setStatus('ファイル読み込みエラー: ' + err.message, true);
+  }
+});
+
+function clearAll() {
+  inputEl.value = '';
+  outputEl.value = '';
+  statusEl.textContent = '';
+  fileInput.value = '';
+  rawIXN = '';
+}
+
+function setStatus(msg, isError = false) {
+  statusEl.textContent = msg;
+  statusEl.className = isError ? 'status error' : 'status';
+}
+
+function extractMeta(text) {
+  const result = { title: '', catchphrase: '', tags: '', synopsis: '' };
+
+  const titleMatch = text.match(/作品名([^\n\r]+)/);
+  if (titleMatch) result.title = titleMatch[1].trim();
+
+  const catchMatch = text.match(/ひとこと紹介文([^\n\r]+)/);
+  if (catchMatch) result.catchphrase = catchMatch[1].trim();
+
+  const tagsMatch = text.match(/タグ([\s\S]*?)執筆状況/);
+  if (tagsMatch) {
+    let tags = tagsMatch[1].replace(/[\r\n]/g, '').replace(/[#、]/g, ' ');
+    tags = tags.replace(/\s+/g, ' ').trim();
+    result.tags = tags;
+  }
+
+  const synMatch = text.match(/あらすじ([^\n\r]+)/);
+  if (synMatch && synMatch[1].trim() !== '-') {
+    result.synopsis = synMatch[1].trim();
+  }
+
+  return result;
+}
+
+function escapeFieldLines(text) {
+  const lines = text.split('\n');
+  const escaped = lines.map(line => {
+    if (/^【■.+】\s*$/.test(line)) {
+      return '\\' + line;
+    }
+    return line;
+  });
+  return escaped.join('\n');
+}
+
+function removeSequentialPageNumbers(text) {
+  // 改行を正規化して行分割
+  const normalized = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const lines = normalized.split('\n');
+
+  const candidates = [];
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i].trim();
+    if (/^\d+$/.test(trimmed)) {
+      const num = parseInt(trimmed, 10);
+      if (num >= 1 && num <= 9999) {
+        candidates.push({ index: i, value: num });
+      }
+    }
+  }
+
+  if (candidates.length < 2) return text;
+
+  // 連番かチェック
+  let isSequential = true;
+  for (let i = 1; i < candidates.length; i++) {
+    if (candidates[i].value !== candidates[i - 1].value + 1) {
+      isSequential = false;
+      break;
+    }
+  }
+
+  if (!isSequential) return text;
+
+  const removeSet = new Set(candidates.map(c => c.index));
+  const filtered = lines.filter((_, i) => !removeSet.has(i));
+  return filtered.join('\n');
+}
+
+function processTextContent(raw) {
+  // 1. NEWLINEマーカーを改行に、通常改行は削除
+  let text = raw.replace(/[\r\n]+/g, '');
+  text = text.replace(/#__ESTAR_PDF_NEWLINE_V1__#/g, '\n');
+
+  // 2. PDF区切り除去
+  let lines = text.split('\n');
+  lines = lines.filter(line => !line.trim().startsWith('-----------------------(p.'));
+
+  // 3. 末尾の半角空白・タブのみの行を除去（全角空白は残す）
+  while (lines.length > 0 && /^[ \t]*$/.test(lines[lines.length - 1])) {
+    lines.pop();
+  }
+
+  let result = lines.join('\n');
+  result = result.replace(/\n{3,}/g, '\n\n');
+
+  // 4. フィールド行エスケープ
+  result = escapeFieldLines(result);
+
+  return result;
+}
+
+function parseEstar(text) {
+  // 最初にファイル全体から連番ページ番号を除去
+  const cleanedText = removeSequentialPageNumbers(text);
+
+  const meta = extractMeta(cleanedText);
+  const episodes = [];
+  let currentChapter = '';
+
+  const chapterRegex = /#__ESTAR_PDF_CHAPTER_START_V2__#【章】\s*([^#]+?)#__ESTAR_PDF_HEADING_END_V2__#/g;
+  const chapters = [];
+  let chMatch;
+  while ((chMatch = chapterRegex.exec(cleanedText)) !== null) {
+    chapters.push({ pos: chMatch.index, title: chMatch[1].trim() });
+  }
+
+  const epRegex = /#__ESTAR_PDF_EPISODE_START_V2__#([\s\S]*?)#__ESTAR_PDF_HEADING_END_V2__#/g;
+  const epMatches = [...cleanedText.matchAll(epRegex)];
+
+  for (let i = 0; i < epMatches.length; i++) {
+    const match = epMatches[i];
+    const epStartPos = match.index;
+    const titleRaw = match[1];
+
+    let epTitle = titleRaw
+      .replace(/#__ESTAR_PDF_NEWLINE_V1__#/g, '')
+      .replace(/[\r\n]/g, '')
+      .replace(/^【エピソード】/, '')
+      .trim();
+
+    for (let j = chapters.length - 1; j >= 0; j--) {
+      if (chapters[j].pos < epStartPos) {
+        currentChapter = chapters[j].title;
+        break;
+      }
+    }
+
+    const nextStart = (i + 1 < epMatches.length) ? epMatches[i + 1].index : cleanedText.length;
+    const section = cleanedText.substring(epStartPos, nextStart);
+
+    const bodyStart = section.indexOf('#__ESTAR_PDF_BODY_START_V2__#');
+    const bodyEnd = section.indexOf('#__ESTAR_PDF_BODY_END_V2__#');
+
+    let body = '';
+    if (bodyStart !== -1 && bodyEnd !== -1) {
+      const bodyRaw = section.substring(
+        bodyStart + '#__ESTAR_PDF_BODY_START_V2__#'.length,
+        bodyEnd
+      );
+      body = processTextContent(bodyRaw);
+    }
+
+    episodes.push({
+      chapter: currentChapter,
+      title: epTitle || '（無題）',
+      body: body
+    });
+  }
+
+  return { ...meta, episodes };
+}
+
+function toIXN(data) {
+  const lines = [];
+  const CRLF = '\r\n';
+
+  lines.push('【■IX小説フォーマットver0.1】');
+  lines.push('【■タイトル】');
+  lines.push(data.title || '（タイトルなし）');
+
+  if (data.catchphrase) {
+    lines.push('【■キャッチコピー】');
+    lines.push(data.catchphrase);
+  }
+  if (data.synopsis) {
+    lines.push('【■あらすじ】');
+    lines.push(data.synopsis);
+  }
+  if (data.tags) {
+    lines.push('【■タグ】');
+    lines.push(data.tags);
+  }
+
+  let lastChapter = '';
+  for (const ep of data.episodes) {
+    if (ep.chapter && ep.chapter !== lastChapter) {
+      lines.push('【■章タイトル】');
+      lines.push(ep.chapter);
+      lastChapter = ep.chapter;
+    }
+    lines.push('【■話タイトル】');
+    lines.push(ep.title);
+    lines.push('【■本文】');
+    lines.push(ep.body || '');
+  }
+  lines.push('【■x-output-tool】');
+  lines.push('estar_to_ixn_converter/0.1');
+
+  return lines.join(CRLF) + CRLF;
+}
+
+function convert() {
+  const text = inputEl.value;
+  if (!text.trim()) {
+    setStatus('入力テキストが空です', true);
+    return;
+  }
+  try {
+    const data = parseEstar(text);
+    if (data.episodes.length === 0) {
+      setStatus('エピソードが見つかりませんでした。形式を確認してください', true);
+      return;
+    }
+    rawIXN = toIXN(data);
+    outputEl.value = rawIXN;
+    setStatus(`変換完了: ${data.episodes.length}話`);
+  } catch (err) {
+    console.error(err);
+    setStatus('変換中にエラーが発生しました: ' + err.message, true);
+  }
+}
+
+function copyOutput() {
+  if (!rawIXN) {
+    setStatus('コピーする内容がありません', true);
+    return;
+  }
+  if (navigator.clipboard) {
+    navigator.clipboard.writeText(rawIXN).then(() => {
+      setStatus('クリップボードにコピーしました');
+    }).catch(() => {
+      outputEl.select();
+      document.execCommand('copy');
+      setStatus('コピーしました（旧方式）');
+    });
+  } else {
+    outputEl.select();
+    document.execCommand('copy');
+    setStatus('コピーしました');
+  }
+}
+
+function toSafeFilename(title) {
+  if (!title) return 'estar_novel';
+  const map = { '\\':'＼','/':'／',':':'：','*':'＊','?':'？','"':'”','<':'＜','>':'＞','|':'｜' };
+  let safe = title.replace(/[\\/:*?"<>|]/g, ch => map[ch] || ch);
+  safe = safe.replace(/[\x00-\x1f\x7f]/g, '').substring(0, 40);
+  return safe || 'estar_novel';
+}
+
+function downloadOutput() {
+  if (!rawIXN) {
+    setStatus('ダウンロードする内容がありません', true);
+    return;
+  }
+  const titleMatch = rawIXN.match(/【■タイトル】\r?\n(.+)/);
+  const title = titleMatch ? titleMatch[1] : 'estar_novel';
+  const filename = toSafeFilename(title) + '_ixn.txt';
+
+  const blob = new Blob([rawIXN], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  setStatus(`ダウンロード開始: ${filename}`);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+﻿# file:ixn_web_wowo.txt
+# IXNエディタ
+# 漢字安心変換プラグイン
+# License CC0
+#id:txt_wowo
+#type:replaceList
+#label:をを→を置換
+#message:「をを」を「を」に置換
+
+をををを	を
+ををを	を
+をを	を

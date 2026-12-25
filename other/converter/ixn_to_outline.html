@@ -1,0 +1,392 @@
+﻿<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>IXN → アウトライン 逆変換ツール</title>
+<link rel="icon" href="ixn-icon.png">
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Hiragino Kaku Gothic ProN", Meiryo, sans-serif;
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 20px;
+    background: #f8f9fa;
+    color: #333;
+  }
+  h1 { font-size: 1.6rem; margin-bottom: 0.5rem; }
+  p.desc { color: #666; margin-top: 0; }
+  .container { display: flex; gap: 20px; flex-wrap: wrap; }
+  .panel { flex: 1; min-width: 320px; }
+  textarea {
+    width: 100%;
+    height: 420px;
+    font-family: "Consolas", "Monaco", "Courier New", monospace;
+    font-size: 13px;
+    padding: 10px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    resize: vertical;
+  }
+  .controls { margin: 12px 0; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  button, .file-label, select {
+    padding: 8px 16px;
+    background: #0066cc;
+    color: white;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 14px;
+  }
+  select, input[type="text"] { 
+    background: #fff; color: #333; border: 1px solid #ccc; padding: 6px 10px; border-radius: 6px; 
+  }
+  button:hover, .file-label:hover { background: #0052a3; }
+  button.secondary { background: #6c757d; }
+  button.secondary:hover { background: #5a6268; }
+  .status { margin: 8px 0; color: #28a745; font-weight: bold; min-height: 1.2em; white-space: pre-wrap; }
+  .status.error { color: #dc3545; }
+  .status.warning { color: #e67e22; }
+  input[type="file"] { display: none; }
+  .info { font-size: 0.85rem; color: #555; margin-top: 8px; }
+  label { font-size: 14px; }
+  .custom-box { 
+    margin: 12px 0; padding: 12px; background: #fff; border: 1px solid #ddd; border-radius: 6px; 
+    display: none;
+  }
+  .custom-box.active { display: block; }
+  .custom-controls { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+</style>
+</head>
+<body>
+  <div style="margin: 4px 0 8px; font-size:14px;"><a href="index.html">[index]</a></div>
+  <h1>IXN → アウトライン 逆変換</h1>
+  <p class="desc">IX小説フォーマットをアウトライン形式に戻します。<br>予約投稿・完結設定は無視します。マーカーはアウトラインツールと同じUIで選択可能。</p>
+
+  <div class="container">
+    <div class="panel">
+      <h3>入力（IXN形式）</h3>
+      <div class="controls">
+        <label class="file-label">TXTを選択
+          <input type="file" id="fileInput" accept=".txt,text/plain">
+        </label>
+        <button onclick="convert()">変換する</button>
+        <button class="secondary" onclick="clearAll()">クリア</button>
+      </div>
+
+      <div style="margin: 8px 0;">
+        <label>プリセット：
+          <select id="presetSelect" onchange="toggleCustom()"></select>
+        </label>
+      </div>
+
+      <div class="custom-box" id="customBox">
+        <strong>ユーザー指定マーカー</strong>
+        <div class="custom-controls">
+          <label>章マーカー：
+            <input type="text" id="customChapter" value="◆" size="6">
+          </label>
+          <label>話マーカー：
+            <input type="text" id="customEpisode" value="■" size="6">
+          </label>
+          <label>前書きマーカー：
+            <input type="text" id="customPreface" value="" size="6" placeholder="空欄可">
+          </label>
+          <label>後書きマーカー：
+            <input type="text" id="customAfterword" value="" size="6" placeholder="空欄可">
+          </label>
+        </div>
+        <div class="info">前書き・後書きマーカーが空の場合は本文に含めます</div>
+      </div>
+
+      <textarea id="input" placeholder="IXN形式のテキストを貼り付け、またはファイルを選択してください。"></textarea>
+    </div>
+
+    <div class="panel">
+      <h3>出力（アウトライン）</h3>
+      <div class="controls">
+        <button onclick="copyOutput()">コピー</button>
+        <button onclick="downloadOutput()">ダウンロード (.txt)</button>
+      </div>
+      <div class="status" id="status"></div>
+      <textarea id="output" readonly placeholder="変換結果がここに表示されます"></textarea>
+      <div class="info">
+        ・予約投稿と完結設定は無視<br>
+        ・データ内に同じマーカーで始まる行があると警告を表示
+      </div>
+    </div>
+  </div>
+
+<script>
+const PRESETS = [
+  { id: "symbol", name: "記号", chapter: "◆", episode: "■", desc: "◆章 / ■話" },
+  { id: "md_h1h2", name: "マークダウンH1H2", chapter: "# ", episode: "## ", desc: "# 章 / ## 話" },
+  { id: "md_h2h3", name: "マークダウンH2H3", chapter: "## ", episode: "### ", desc: "## 章 / ### 話" },
+  { id: "asterisk", name: "アスタリスク", chapter: "* ", episode: "** ", desc: "* 章 / ** 話" },
+  { id: "zenkaku", name: "全角シャープ", chapter: "＃ ", episode: "＃＃ ", desc: "＃ 章 / ＃＃ 話" },
+  { id: "custom", name: "ユーザー指定", chapter: "", episode: "", desc: "自由入力" }
+];
+
+const inputEl = document.getElementById('input');
+const outputEl = document.getElementById('output');
+const statusEl = document.getElementById('status');
+const fileInput = document.getElementById('fileInput');
+const presetSelect = document.getElementById('presetSelect');
+const customBox = document.getElementById('customBox');
+const customChapterEl = document.getElementById('customChapter');
+const customEpisodeEl = document.getElementById('customEpisode');
+const customPrefaceEl = document.getElementById('customPreface');
+const customAfterwordEl = document.getElementById('customAfterword');
+
+let rawOutline;
+
+PRESETS.forEach(p => {
+  const opt = document.createElement('option');
+  opt.value = p.id;
+  opt.textContent = `${p.name}（${p.desc}）`;
+  presetSelect.appendChild(opt);
+});
+presetSelect.value = "symbol";
+
+function toggleCustom() {
+  customBox.classList.toggle('active', presetSelect.value === 'custom');
+}
+
+fileInput.addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const text = await file.text();
+  inputEl.value = text;
+  setStatus(`ファイル読み込み完了: ${file.name}`);
+});
+
+function clearAll() {
+  inputEl.value = '';
+  outputEl.value = '';
+  statusEl.textContent = '';
+  fileInput.value = '';
+  rawOutline = '';
+}
+
+function setStatus(msg, isError = false, isWarning = false) {
+  statusEl.textContent = msg;
+  statusEl.className = isError ? 'status error' : (isWarning ? 'status warning' : 'status');
+}
+
+function getMarkers() {
+  if (presetSelect.value === 'custom') {
+    return {
+      chapter: customChapterEl.value || '◆',
+      episode: customEpisodeEl.value || '■',
+      preface: customPrefaceEl.value,
+      afterword: customAfterwordEl.value
+    };
+  }
+  const preset = PRESETS.find(p => p.id === presetSelect.value) || PRESETS[0];
+  return { chapter: preset.chapter, episode: preset.episode, preface: '', afterword: '' };
+}
+
+function parseIXN(text) {
+  const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+  const result = {
+    title: '',
+    catchphrase: '',
+    synopsis: '',
+    tags: '',
+    episodes: []
+  };
+
+  let currentField = null;
+  let currentContent = [];
+  let currentEp = null;
+
+  function flushField() {
+    if (!currentField) return;
+    const content = currentContent.join('\n').replace(/\n+$/, '');
+    if (currentField === 'タイトル') result.title = content;
+    else if (currentField === 'キャッチコピー') result.catchphrase = content;
+    else if (currentField === 'あらすじ') result.synopsis = content;
+    else if (currentField === 'タグ') result.tags = content;
+    else if (currentEp) {
+      if (currentField === '話タイトル') currentEp.title = content;
+      else if (currentField === '前書き') currentEp.preface = content;
+      else if (currentField === '本文') currentEp.body = content;
+      else if (currentField === '後書き') currentEp.afterword = content;
+      else if (currentField === '章タイトル') currentEp.chapter = content;
+    }
+    currentContent = [];
+  }
+
+  for (const line of lines) {
+    const fieldMatch = line.match(/^【■(.+?)】$/);
+    if (fieldMatch) {
+      flushField();
+      const field = fieldMatch[1];
+      if (field === '話タイトル') {
+        if (currentEp) result.episodes.push(currentEp);
+        currentEp = { title: '', chapter: '', preface: '', body: '', afterword: '' };
+      }
+      currentField = field;
+      if (field === '予約投稿' || field === '完結設定') {
+        currentField = null;
+      }
+    } else if (currentField) {
+      currentContent.push(line);
+    }
+  }
+  flushField();
+  if (currentEp) result.episodes.push(currentEp);
+
+  return result;
+}
+
+function checkConflicts(data, markers) {
+  const warnings = [];
+  const checkTargets = [
+    { mark: markers.chapter, name: '章マーカー' },
+    { mark: markers.episode, name: '話マーカー' },
+    { mark: markers.preface, name: '前書きマーカー' },
+    { mark: markers.afterword, name: '後書きマーカー' }
+  ].filter(t => t.mark);
+
+  for (const target of checkTargets) {
+    let count = 0;
+    for (const ep of data.episodes) {
+      const texts = [ep.body, ep.preface, ep.afterword].filter(Boolean);
+      for (const text of texts) {
+        const lines = text.split('\n');
+        for (const line of lines) {
+          if (line.startsWith(target.mark)) count++;
+        }
+      }
+    }
+    if (count > 0) {
+      warnings.push(`${target.name}「${target.mark}」で始まる行がデータ内に ${count} 件`);
+    }
+  }
+  return warnings;
+}
+
+function toOutline(data, markers) {
+  const lines = [];
+  lines.push(data.title || '（タイトルなし）');
+
+  if (data.catchphrase) lines.push('キャッチコピー：' + data.catchphrase);
+  if (data.tags) lines.push('タグ：' + data.tags);
+  if (data.synopsis) {
+    lines.push('');
+    lines.push(data.synopsis);
+  }
+  lines.push('');
+
+  let lastChapter = '';
+  for (const ep of data.episodes) {
+    if (ep.chapter && ep.chapter !== lastChapter) {
+      lines.push(markers.chapter + ep.chapter);
+      lastChapter = ep.chapter;
+    }
+    lines.push(markers.episode + (ep.title || '（無題）'));
+
+    let bodyParts = [];
+    if (ep.preface) {
+      if (markers.preface) {
+        lines.push(markers.preface);
+        lines.push(ep.preface);
+      } else {
+        bodyParts.push(ep.preface);
+      }
+    }
+    if (ep.body) bodyParts.push(ep.body);
+    if (ep.afterword) {
+      if (markers.afterword) {
+        if (bodyParts.length) lines.push(bodyParts.join('\n'));
+        bodyParts = [];
+        lines.push(markers.afterword);
+        lines.push(ep.afterword);
+      } else {
+        bodyParts.push(ep.afterword);
+      }
+    }
+    if (bodyParts.length) {
+      lines.push(bodyParts.join('\n'));
+    }
+    lines.push('');
+  }
+
+  return lines.join('\n').replace(/\n+$/, '') + '\n';
+}
+
+function convert() {
+  const text = inputEl.value;
+  if (!text.trim()) {
+    setStatus('入力が空です', true);
+    return;
+  }
+
+  try {
+    const data = parseIXN(text);
+    if (data.episodes.length === 0) {
+      setStatus('話が見つかりませんでした', true);
+      return;
+    }
+    const markers = getMarkers();
+    rawOutline = toOutline(data, markers);
+    outputEl.value = rawOutline;
+
+    const warnings = checkConflicts(data, markers);
+    if (warnings.length > 0) {
+      setStatus(`変換完了: ${data.episodes.length}話\n\n警告: データ内に同じセパレーターで始まる行があります。\n後で再変換した際におかしくなる可能性があります。\n\n` + warnings.join('\n'), false, true);
+    } else {
+      setStatus(`変換完了: ${data.episodes.length}話`);
+    }
+  } catch (err) {
+    console.error(err);
+    setStatus('変換エラー: ' + err.message, true);
+  }
+}
+
+function copyOutput() {
+  if (!rawOutline) {
+    setStatus('コピーする内容がありません', true);
+    return;
+  }
+  if (navigator.clipboard) {
+    navigator.clipboard.writeText(rawOutline).then(() => setStatus('コピーしました'));
+  } else {
+    outputEl.select();
+    document.execCommand('copy');
+    setStatus('コピーしました');
+  }
+}
+
+function toSafeFilename(title) {
+  if (!title) return 'outline';
+  const map = { '\\':'＼','/':'／',':':'：','*':'＊','?':'？','"':'”','<':'＜','>':'＞','|':'｜' };
+  let safe = title.replace(/[\\/:*?"<>|]/g, ch => map[ch] || ch);
+  safe = safe.replace(/[\x00-\x1f\x7f]/g, '');
+  return safe.substring(0, 30);
+}
+
+function downloadOutput() {
+  if (!rawOutline) {
+    setStatus('ダウンロードする内容がありません', true);
+    return;
+  }
+  const firstLine = rawOutline.split('\n')[0] || 'outline';
+  const filename = toSafeFilename(firstLine) + '_outline.txt';
+
+  const blob = new Blob([rawOutline], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  setStatus(`ダウンロード開始: ${filename}`);
+}
+</script>
+</body>
+</html>

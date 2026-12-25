@@ -1,0 +1,974 @@
+﻿<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>IXN Pad ver0.1</title>
+<!--
+   original author: syuribox
+   License by CC0 (Public Domain)
+ -->
+<link rel="icon" href="ixn-icon.png">
+<style>
+  :root {
+    --bg: #f8f9fa;
+    --surface: #ffffff;
+    --surface-alt: #f0f0f0;
+    --text: #111111;
+    --text-muted: #666666;
+    --border: #dddddd;
+    --border-input: #cccccc;
+    --accent: #0066cc;
+    --accent-hover: #0052a3;
+    --control-bg: #ffffff;
+    --control-hover: #f0f0f0;
+    --overlay: rgba(0,0,0,0.5);
+  }
+  body.theme-dark {
+    --bg: #1e1e1e;
+    --surface: #252526;
+    --surface-alt: #2d2d2d;
+    --text: #d4d4d4;
+    --text-muted: #888888;
+    --border: #3c3c3c;
+    --border-input: #555555;
+    --accent: #007acc;
+    --accent-hover: #0090e8;
+    --control-bg: #333333;
+    --control-hover: #444444;
+    --overlay: rgba(0,0,0,0.6);
+  }
+  #editor mark {
+    padding: 0 1px;
+    border-radius: 2px;
+    color: #000;
+  }
+  #editor mark.m1  { background: #ffeb3b; }
+  #editor mark.m2  { background: #a5d6a7; }
+  #editor mark.m3  { background: #90caf9; }
+  #editor mark.m4  { background: #ffcc80; }
+  #editor mark.m5  { background: #ce93d8; }
+  #editor mark.m6  { background: #80deea; }
+  #editor mark.m7  { background: #ffab91; }
+  #editor mark.m8  { background: #c5e1a5; }
+  #editor mark.m9  { background: #b39ddb; }
+  #editor mark.m10 { background: #fff59d; }
+  #editor mark.m11 { background: #81d4fa; }
+  #editor mark.m12 { background: #f48fb1; }
+  body.theme-dark #editor mark {
+    color: #111;
+  }
+  body.theme-dark #editor mark.m1  { background: #ffe082; }
+  body.theme-dark #editor mark.m2  { background: #81c784; }
+  body.theme-dark #editor mark.m3  { background: #64b5f6; }
+  body.theme-dark #editor mark.m4  { background: #ffb74d; }
+  body.theme-dark #editor mark.m5  { background: #ba68c8; }
+  body.theme-dark #editor mark.m6  { background: #4dd0e1; }
+  body.theme-dark #editor mark.m7  { background: #ff8a65; }
+  body.theme-dark #editor mark.m8  { background: #aed581; }
+  body.theme-dark #editor mark.m9  { background: #9575cd; }
+  body.theme-dark #editor mark.m10 { background: #fff176; }
+  body.theme-dark #editor mark.m11 { background: #4fc3f7; }
+  body.theme-dark #editor mark.m12 { background: #f06292; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: Consolas, "Courier New", monospace;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+  .action-menu {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    margin-top: 4px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    box-shadow: 0 4px 12px var(--overlay);
+    z-index: 200;
+    min-width: 160px;
+    padding: 4px 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .action-menu button {
+    background: none;
+    color: var(--text);
+    border: none;
+    border-radius: 0;
+    padding: 8px 12px;
+    text-align: left;
+    font-size: 13px;
+    cursor: pointer;
+    width: 100%;
+  }
+  .action-menu button:hover {
+    background: var(--control-hover);
+  }
+  .action-menu hr {
+    margin: 4px 0;
+    border: none;
+    border-top: 1px solid var(--border);
+  }
+  .toolbar {
+    padding: 8px 12px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .toolbar.collapsed > *:not(#toolbar-collapse) {
+    display: none;
+  }
+  .toolbar.collapsed {
+    justify-content: flex-end;
+    padding: 4px 8px;
+  }
+  select, button {
+    background: var(--control-bg);
+    color: var(--text);
+    border: 1px solid var(--border-input);
+    padding: 6px 10px;
+    border-radius: 4px;
+    font-family: inherit;
+    cursor: pointer;
+  }
+  button:hover, select:hover { background: var(--control-hover); }
+  button.primary {
+    background: var(--accent);
+    color: #fff;
+    border-color: var(--accent);
+  }
+  button.primary:hover { background: var(--accent-hover); }
+  .editor-area { flex: 1; display: flex; min-height: 0; }
+  #editor {
+    flex: 1;
+    background: var(--bg);
+    color: var(--text);
+    border: none;
+    padding: 16px;
+    font-size: 14px;
+    line-height: 1.6;
+    outline: none;
+    overflow: auto;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+  .status {
+    padding: 6px 12px;
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  .modal-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: var(--overlay);
+    z-index: 1000;
+    justify-content: center;
+    align-items: center;
+  }
+  .modal-overlay.active { display: flex; }
+  .modal {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    width: 90%;
+    max-width: 720px;
+    max-height: 85vh;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 8px 32px var(--overlay);
+    color: var(--text);
+  }
+  .modal-header {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    font-weight: bold;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .modal-body { padding: 16px; overflow: auto; flex: 1; }
+  .modal-footer { padding: 12px 16px; border-top: 1px solid var(--border); text-align: right; }
+  .msgbox-short {
+    font-size: 16px;
+    font-weight: bold;
+    margin-bottom: 16px;
+    padding: 10px 14px;
+    background: var(--surface-alt);
+    border-radius: 4px;
+  }
+  .msgbox-detail {
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .msgbox-detail .item { margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+  .msgbox-detail .short { font-weight: bold; color: var(--accent); margin-right: 10px; }
+  .msgbox-detail .title { color: var(--text); }
+  .msgbox-detail .plugin { font-size: 11px; color: var(--text-muted); margin-left: 8px; }
+  #temp-memo-pane {
+    display: none;
+    height: 33vh;
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+    flex-direction: column;
+  }
+  #temp-memo-pane.active {
+    display: flex;
+  }
+</style>
+</head>
+<body>
+  <div class="toolbar">
+    <div style="position:relative; display:inline-block;">
+      <button id="menu-btn" onclick="toggleMainMenu()">☰ メニュー</button>
+      <div id="main-menu" class="action-menu" style="display:none; min-width:180px;">
+        <button onclick="loadFile()">ファイル読み込み</button>
+        <button onclick="downloadText()">ダウンロード</button>
+        <hr>
+        <button onclick="openMemoDialog()">共有メモ</button>
+        <button onclick="toggleTempMemo()">一時メモ</button>
+        <button onclick="toggleTheme()">テーマ切替</button>
+        <hr>
+        <button onclick="loadSample()">サンプル小説</button>
+        <button onclick="goToIndex()">indexへ移動</button>
+        <hr>
+        <button onclick="showSystemInfo()">システム情報</button>
+      </div>
+    </div>
+    <div style="position:relative; display:inline-block;">
+      <button id="edit-btn" onclick="toggleEditMenu()">編集 ▼</button>
+      <div id="edit-menu" class="action-menu" style="display:none; min-width:140px;">
+        <button onclick="copyText()">コピー</button>
+        <button onclick="pasteText()">貼り付け</button>
+        <button onclick="selectAll()">全選択</button>
+        <hr>
+        <button onclick="tempCopy()">一時コピー</button>
+        <button onclick="tempCopyAdd()">一時追加コピー</button>
+        <button onclick="tempPaste()">一時貼り付け</button>
+        
+        <hr>
+        <button onclick="doUndo()">戻る</button>
+        <button onclick="doRedo()">進む</button>
+        <hr>
+        <button onclick="clearText()">クリア</button>
+      </div>
+    </div>
+    <label>変換: <select id="convert-select"></select></label>
+    <button onclick="applyConvert()">変換実行</button>
+    <span>|</span>
+    <label>検索: <select id="grep-select"></select></label>
+    <button onclick="applyGrep()">検索強調</button>
+    <button onclick="clearHighlight()">解除</button>
+    <span>|</span>
+    <button onclick="applyFlag()">フラグ</button>
+    <button id="toolbar-collapse" onclick="toggleToolbar()" style="margin-left:auto; padding:4px 8px;" title="ツールバーを畳む">▲</button>
+  </div>
+  <div class="editor-area">
+    <div id="editor" contenteditable="true" spellcheck="false"></div>
+  </div>
+  <div id="temp-memo-pane" style="display:none; height:3.5em; border-top:1px solid var(--border); background:var(--surface); display:flex; flex-direction:column;">
+    <div style="padding:4px 8px; font-size:12px; color:var(--text-muted); background:var(--surface-alt); border-bottom:1px solid var(--border); display:flex; align-items:center;">
+      <span style="flex:1;">一時メモ</span>
+      <button id="temp-memo-size" onclick="cycleTempMemoSize()" style="padding:2px 8px; font-size:11px; margin-right:4px;" title="高さ切替">▼</button>
+      <button onclick="toggleTempMemo()" style="padding:2px 8px; font-size:11px;" title="閉じる(非表示)">×</button>
+    </div>
+    <textarea id="temp-memo" style="flex:1; border:none; background:var(--bg); color:var(--text); padding:8px; font-family:inherit; resize:none; outline:none;"
+      placeholder="一時的なメモ(ページを閉じると消えます)"></textarea>
+  </div>
+  <div class="status" id="status">準備完了</div>
+
+  <div class="modal-overlay" id="msgbox-modal">
+    <div class="modal">
+      <div class="modal-header">
+        <span>ℹ️IXN Pad　通知</span>
+        <button onclick="closeFlagModal()" style="padding:2px 10px;">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="msgbox-short" id="msgbox-short"></div>
+        <div class="msgbox-detail" id="msgbox-detail"></div>
+      </div>
+      <div class="modal-footer">
+        <button onclick="closeFlagModal()">閉じる</button>
+      </div>
+    </div>
+  </div>
+  <div class="modal-overlay" id="search-modal">
+    <div class="modal">
+      <div class="modal-header">
+        <span>検索</span>
+        <button onclick="closeSearchModal()" style="padding:2px 10px;">×</button>
+      </div>
+      <div class="modal-body" id="search-body">
+        <div id="search-help" style="display:none; margin-bottom:12px; padding:10px; background:var(--surface-alt); border-radius:4px; font-size:12px; line-height:1.6;">
+          <strong>簡易ヘルプ</strong><br>
+          グループ： (括弧で囲う)　優先順位が分からないときは括弧を<br>
+          または(or検索)： (アリス|ボブ|シータ)<br>
+          　　　　 (マジック)(バッグ|ソルト|ペン)　→マジックバッグ、マジックソルト、マジックペン<br>
+          文字クラス： 書[いかきくけこ]　範囲の1文字　→書く、書いた、書けば...<br>
+          　　　　将来[性感的]　→将来性、将来感、将来的<br>
+          文字範囲： [A-Z]級　Unicode順の範囲の1文字　→A級、C級、Z級<br>
+          否定文字クラス： [^a-z0-9]　将来[^性感的]　→将来の、将来を、将来有望...<br>
+          0個以上： (あ)*　　1個以上：(おう)+　　0か1：(え)?<br>
+          指定範囲回数： (ほう){2,3}　　→ほうほう、ほうほうほう<br>
+          非貪欲： *?　+?　??　{2,4}?　できるだけ短くマッチ<br>
+          ひらがな： [ぁ-ん][ぁ-んー゛゜]*<br>
+          カタカナ： [ァ-ヴ][ァ-ヴー゛゜]*　　ヵヶなどを除く指定<br>
+          漢字： [\p{sc=Han}々ヶヵ]+<br>
+          任意： .　　行頭：^　　行末：$<br>
+          　.および* や + と () を複数組み合わせると重い場合があります<br>
+          エスケープ： \)　\(　\]　\[　\.　\*　\+　など　記号そのものを文字として使う<br>
+          　※検索エンジンのようなAND検索はありません<br>
+          　　行内で2語が出現する方法を探す→「アリス.*ボブ」「ボブ.*アリス」
+          <div style="margin-top:6px; text-align:right;">
+            <button type="button" onclick="toggleSearchHelp()" style="padding:2px 8px; font-size:11px;">閉じる</button>
+          </div>
+        </div>
+        <!-- 検索行はJSで動的に入れる -->
+        <div id="search-rows"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" onclick="toggleSearchHelp()">ヘルプ</button>
+        <button onclick="executeDialogSearch()">検索実行</button>
+        <button onclick="closeSearchModal()">キャンセル</button>
+      </div>
+    </div>
+  </div>
+  <div class="modal-overlay" id="replace-modal">
+    <div class="modal" style="max-width:480px;">
+      <div class="modal-header">
+        <span>キーワード置換</span>
+        <button onclick="closeReplaceModal()" style="padding:2px 10px;">×</button>
+      </div>
+      <div class="modal-body">
+        <label>検索（正規表現）
+          <input type="text" id="replace-pattern" style="width:100%;" placeholder="例: ゴブリン">
+        </label>
+        <label style="margin-top:8px;">置換後
+          <input type="text" id="replace-replacement" style="width:100%;" placeholder="例: オーク">
+        </label>
+        <label style="margin-top:8px; display:flex; align-items:center; gap:6px;">
+          <input type="checkbox" id="replace-ignorecase"> 大文字小文字同一視
+        </label>
+        <div style="margin-top:12px; font-size:12px; color:var(--text-muted);">
+          ※正規表現が使えます。置換後は $1 $2 $& $$ などのキャプチャ参照と\n＝改行、\\＝\自身が使えます。
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button onclick="executeReplace()">置換実行</button>
+        <button onclick="closeReplaceModal()">キャンセル</button>
+      </div>
+    </div>
+  </div>
+  <div class="modal-overlay" id="memo-modal">
+    <div class="modal" style="max-width:560px;">
+      <div class="modal-header">
+        <span>メモ</span>
+        <button onclick="closeMemoDialog()" style="padding:2px 10px;">×</button>
+      </div>
+      <div class="modal-body">
+        <div style="margin-bottom:8px; display:flex; gap:6px; flex-wrap:wrap;">
+          <button id="memo-btn-a" class="small" onclick="switchMemo('A')">A</button>
+          <button id="memo-btn-b" class="secondary small" onclick="switchMemo('B')">B</button>
+          <button id="memo-btn-c" class="secondary small" onclick="switchMemo('C')">C</button>
+          <button id="memo-btn-d" class="secondary small" onclick="switchMemo('D')">D</button>
+          <button id="memo-btn-e" class="secondary small" onclick="switchMemo('E')">E</button>
+          <button class="danger small" style="margin-left:auto;" onclick="clearCurrentMemo()">クリア</button>
+        </div>
+        <textarea id="memo-text" rows="12" style="width:100%; font-family:inherit; background:var(--bg); color:var(--text); border:1px solid var(--border-input); border-radius:4px; padding:8px;"
+          placeholder="自由にメモできます&#10;※この内容はブラウザのローカルストレージに保存されます（エディタと共有）"></textarea>
+      </div>
+      <div class="modal-footer">
+        <button class="secondary" onclick="closeMemoDialog()">閉じる</button>
+      </div>
+    </div>
+  </div>
+<script src="lib/ixn_util.js"></script>
+<script>
+"use strict";
+const IXN_THEME_KEY = 'ixn-theme';
+const IXN_MEMO_PREFIX = 'ixn-memo-';
+const convertPlugins = [];
+const grepPlugins = [];
+const flagPlugins = [];
+
+function registerConvertPlugin(def) {
+  convertPlugins.push({ id: def.id, label: def.label, converter: def.converter, order: def.order || 100 });
+}
+function registerGrepPlugin(def) {
+  grepPlugins.push({ id: def.id, label: def.label, pattern: def.pattern, order: def.order || 100 });
+}
+function registerFlagPlugin(def) {
+  flagPlugins.push({ id: def.id, label: def.label, getFlags: def.getFlags, order: def.order || 100 });
+}
+function registerPlugin(type, def) {
+  if (type === 'grep') registerGrepPlugin(def);
+  else if (type === 'convert') registerConvertPlugin(def);
+  else if (type === 'flag') registerFlagPlugin(def);
+}
+function getConvertPlugins() { return [...convertPlugins].sort((a,b)=>a.order-b.order); }
+function getConvertPlugin(id) { return convertPlugins.find(p=>p.id===id); }
+function getGrepPlugins() { return [...grepPlugins].sort((a,b)=>a.order-b.order); }
+function getGrepPlugin(id) { return grepPlugins.find(p=>p.id===id); }
+function getFlagPlugins() { return [...flagPlugins].sort((a,b)=>a.order-b.order); }
+</script>
+<script>
+// ダイアログ検索プラグイン（埋め込み用）
+registerGrepPlugin({
+  id: 'dialog_search',
+  label: 'ダイアログ検索',
+  pattern: '**dialog**', // 使わない
+  order: 10
+});
+// ダイアログ置換プラグイン（埋め込み用）
+registerConvertPlugin({
+  id: 'dialog_replace',
+  label: 'ダイアログ置換',
+  converter: (text) => text,
+  order: 10
+});
+
+</script>
+<script src="lib/ixn_convert.js"></script>
+<script src="lib/ixn_search.js"></script>
+<script src="lib/ixn_flags.js"></script>
+<script>
+"use strict";
+function $(id){ return document.getElementById(id); }
+const editor = $('editor');
+const statusEl = $('status');
+function setStatus(msg) { statusEl.textContent = msg; }
+function getPlainText() {
+  return editor.innerText.replace(/\u00A0/g, ' ');
+}
+function setPlainText(text) {
+  editor.textContent = text;
+}
+function escapeHtml(s) {
+  return ixnUtil.escapeHtml(s);
+}
+function populateSelect(id, plugins) {
+  const sel = $(id);
+  sel.innerHTML = '<option value="">-- 選択 --</option>';
+  plugins.forEach(p => {
+    const opt = document.createElement('option');
+    opt.value = p.id;
+    opt.textContent = p.label;
+    sel.appendChild(opt);
+  });
+}
+function toggleMainMenu() {
+  const menu = $('main-menu');
+  menu.style.display = menu.style.display === 'none' ? 'flex' : 'none';
+}
+function toggleEditMenu() {
+  const menu = $('edit-menu');
+  menu.style.display = menu.style.display === 'none' ? 'flex' : 'none';
+}
+
+// 外クリックで閉じる
+document.addEventListener('click', e => {
+  const menu = $('main-menu');
+  const btn = $('menu-btn');
+  if (!menu || !btn) return;
+  if (!menu.contains(e.target) && e.target !== btn) {
+    menu.style.display = 'none';
+  }
+  const editMenu = $('edit-menu');
+  const editBtn = $('edit-btn');
+  if (editMenu && editBtn && !editMenu.contains(e.target) && e.target !== editBtn) {
+    editMenu.style.display = 'none';
+  }
+});
+function doUndo() {
+  document.execCommand('undo');
+  toggleEditMenu();
+}
+function doRedo() {
+  document.execCommand('redo');
+  toggleEditMenu();
+}
+function loadFile() {
+  toggleMainMenu();
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.txt,text/plain';
+  input.onchange = async () => {
+    const file = input.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      setPlainText(text);
+      setStatus(`読み込み完了: ${file.name}`);
+    } catch (e) {
+      setStatus('読み込みエラー: ' + e.message);
+    }
+  };
+  input.click();
+}
+
+function downloadText() {
+  toggleMainMenu();
+  const text = getPlainText();
+  const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'ixn-pad.txt';
+  a.click();
+  URL.revokeObjectURL(a.href);
+  setStatus('ダウンロードしました');
+}
+
+function showSystemInfo() {
+  toggleMainMenu();
+  const title = 'IXN Pad ver0.1';
+  const message = `IXN Pad ver0.1
+syuribox License by CC0 (Public Domain)
+
+この「IXN Pad ver0.1」は、滝川海老郎(@syuribox)により作成されました。
+当ソフトウェアの著作権に関し、CC0「パブリックドメイン」相当とすることをここ宣言し、配布いたします。
+有償、無償での公開、配布、販売、再配布、翻訳、改変、改変版の再配布、改変版の販売など、自由に使用することができます。
+ただし、誤字脱字の修正といったことを除いた、内容を変更した場合は名称・バージョンを変えて区別することを推奨します。
+このソフトウェアを使用したこと、使用できなかったことに対し、作者および関係者は一切の保証を提供いたしません。
+各自の責任のもとで、適切な利用に努めてください。`;
+  customAlert(title, message);
+}
+
+function toggleTheme() {
+  toggleMainMenu();
+  const isDark = document.body.classList.contains('theme-dark');
+  applyTheme(isDark ? 'light' : 'dark');
+}
+function applyConvert() {
+  const id = $('convert-select').value;
+  if (!id) return;
+  const p = getConvertPlugin(id);
+  if (id === 'dialog_replace'){
+    openReplaceDialog();
+    return;
+  }
+  if (!p?.converter) return setStatus('変換プラグインなし');
+  try {
+    const result = p.converter(getPlainText());
+    setPlainText(result);
+    setStatus(`変換完了: ${p.label}`);
+  } catch(e) { setStatus('エラー: '+e.message); }
+}
+// 簡易 customAlert
+function customAlert(title, message) {
+  $('msgbox-short').textContent = title;
+  $('msgbox-detail').textContent = message;
+  $('msgbox-modal').classList.add('active');
+}
+function toggleSearchHelp() {
+  const help = $('search-help');
+  help.style.display = help.style.display === 'none' ? 'block' : 'none';
+}
+function openSearchModal() {
+  $('search-modal').classList.add('active');
+  const rows = $('search-rows');
+  // 行がなければ初期行を追加
+  if (!rows.querySelector('.search-row')) {
+    rows.innerHTML = `
+      <div class="search-row">
+        <input type="text" class="search-pattern" placeholder="正規表現" style="width:70%;">
+        <label><input type="checkbox" class="search-ignorecase"> 大小文字同一視</label>
+        <button type="button" onclick="addSearchRow()">＋</button>
+      </div>`;
+  }
+  $('search-help').style.display = 'none';
+}
+function closeSearchModal() {
+  $('search-modal').classList.remove('active');
+}
+function addSearchRow() {
+  const rows = $('search-rows');
+  const row = document.createElement('div');
+  row.className = 'search-row';
+  row.innerHTML = `
+    <input type="text" class="search-pattern" placeholder="正規表現" style="width:70%;">
+    <label><input type="checkbox" class="search-ignorecase"> 大小文字同一視</label>
+    <button type="button" onclick="this.parentElement.remove()">－</button>
+  `;
+  rows.appendChild(row);
+}
+function executeDialogSearch() {
+  const rows = document.querySelectorAll('#search-body .search-row');
+  const patterns = [];
+  rows.forEach(row => {
+    const pat = row.querySelector('.search-pattern').value.trim();
+    const ignore = row.querySelector('.search-ignorecase').checked;
+    if (pat) patterns.push({ pattern: pat, ignore });
+  });
+  if (patterns.length === 0) return closeSearchModal();
+  const text = getPlainText();
+  const allMatches = [];
+  try {
+    patterns.forEach((p, idx) => {
+      const flags = p.ignore ? 'giu' : 'gu';
+      const re = new RegExp(p.pattern, flags);
+      for (const m of text.matchAll(re)) {
+        allMatches.push({ index: m.index, length: m[0].length, text: m[0], color: (idx % 12) + 1 });
+      }
+    });
+  } catch (e) {
+    setStatus('正規表現エラー: ' + e.message);
+    return;
+  }
+  allMatches.sort((a, b) => a.index - b.index || b.length - a.length);
+  // 重なり除去（簡易）
+  const filtered = [];
+  let lastEnd = -1;
+  for (const m of allMatches) {
+    if (m.index >= lastEnd) {
+      filtered.push(m);
+      lastEnd = m.index + m.length;
+    }
+  }
+  if (filtered.length === 0) {
+    setPlainText(text);
+    setStatus('検索結果: 0件');
+    closeSearchModal();
+    return;
+  }
+  let html = '';
+  let lastIndex = 0;
+  for (const m of filtered) {
+    html += escapeHtml(text.slice(lastIndex, m.index));
+    html += `<mark class="m${m.color}">${escapeHtml(m.text)}</mark>`;
+    lastIndex = m.index + m.length;
+  }
+  html += escapeHtml(text.slice(lastIndex));
+  editor.innerHTML = html;
+  setStatus(`検索結果: ${filtered.length}件（${patterns.length}パターン）`);
+  closeSearchModal();
+}
+function applyGrep() {
+  const id = $('grep-select').value;
+  if (!id) return;
+  const p = getGrepPlugin(id);
+  if (p && p.pattern === '**dialog**') {
+    openSearchModal();
+    return;
+  }
+  const text = getPlainText();
+  let re;
+  try {
+    re = new RegExp(p.pattern, 'g');
+  } catch (e) {
+    setStatus('正規表現エラー: ' + e.message);
+    return;
+  }
+  const matches = [...text.matchAll(re)];
+  if (matches.length === 0) {
+    customAlert('検索結果', '該当なし');
+    setStatus('検索結果: 0件');
+    return;
+  }
+  // ハイライト
+  let html = '';
+  let lastIndex = 0;
+  for (const m of matches) {
+    html += escapeHtml(text.slice(lastIndex, m.index));
+    html += `<mark>${escapeHtml(m[0])}</mark>`;
+    lastIndex = m.index + m[0].length;
+  }
+  html += escapeHtml(text.slice(lastIndex));
+  editor.innerHTML = html;
+  setStatus(`検索結果: ${matches.length}件`);
+}
+function clearHighlight() {
+  setPlainText(getPlainText());
+  setStatus('強調を解除しました');
+}
+function openReplaceDialog() {
+  toggleEditMenu();
+  $('replace-modal').classList.add('active');
+  $('replace-pattern').focus();
+}
+function closeReplaceModal() {
+  $('replace-modal').classList.remove('active');
+}
+function executeReplace() {
+  const pattern = $('replace-pattern').value;
+  const replacement = $('replace-replacement').value;
+  const ignore = $('replace-ignorecase').checked;
+  if (!pattern) return setStatus('検索パターンを入力してください');
+  const replacementFix = replacement
+    .replace(/\\\\/g, '\u0000')  // \\ → 一時文字
+    .replace(/\\n/g, '\n')       // \n → 改行
+    .replace(/\u0000/g, '\\');   // 一時文字 → \
+
+  const text = getPlainText();
+  try {
+    const flags = ignore ? 'giu' : 'gu';
+    const re = new RegExp(pattern, flags);
+    const result = text.replaceAll(re, replacementFix);
+    const count = (text.match(re) || []).length;
+    setPlainText(result);
+    setStatus(`${count}件置換しました`);
+    closeReplaceModal();
+  } catch (e) {
+    setStatus('正規表現エラー: ' + e.message);
+  }
+}
+function applyFlag() {
+  const text = getPlainText();
+  const charCount = ixnUtil.countBodyChars(text);
+  const rates = ixnUtil.calcDialogueRates(text);
+  const allFlags = [];
+  for (const p of getFlagPlugins()) {
+    if (!p.getFlags) continue;
+    try {
+     // targetはtextという汎用名を使うことにする
+      const flags = p.getFlags(text, 'text') || [];
+      flags.forEach(f => {
+        allFlags.push({
+          short: f.short,
+          title: f.title || f.long || '',
+          plugin: p.label
+        });
+      });
+    } catch (e) {
+      console.warn('flag error', p.id, e);
+    }
+  }
+  const shortLine = allFlags.map(f => f.short).join(' ') || '（該当なし）';
+  const detailHtml = allFlags.length
+    ? allFlags.map(f =>
+        `<div class="item"><span class="short">${f.short}</span><span class="title">${f.title}</span><span class="plugin">(${f.plugin})</span></div>`
+      ).join('')
+    : '<div class="item">該当するフラグはありません</div>';
+
+  // 文字数を上に表示
+  $('msgbox-short').innerHTML = `
+    文字数: ${charCount}文字 / ${text.length}文字<br>
+    会話行数率: ${rates.lineRate}% (${rates.dialogueLines}/${rates.totalLines}行)<br>
+    会話文字数率: ${rates.charRate}%
+  `;
+  $('msgbox-detail').innerHTML = `<div style="margin-bottom:12px; font-size:14px;">フラグ：${shortLine}</div>` + detailHtml;
+  $('msgbox-modal').classList.add('active');
+  setStatus(`フラグ全チェック完了 (${allFlags.length}件 / ${charCount}文字)`);
+}
+function closeFlagModal() {
+  $('msgbox-modal').classList.remove('active');
+}
+function getSelectedOrAll() {
+  const sel = window.getSelection();
+  if (sel && !sel.isCollapsed && editor.contains(sel.anchorNode)) {
+    return sel.toString();
+  }
+  return getPlainText();
+}
+function copyText() {
+  navigator.clipboard.writeText(getSelectedOrAll())
+    .then(() => setStatus(text === getPlainText() ? '全体をコピーしました' : '選択範囲をコピーしました'))
+    .catch(e => setStatus('コピー失敗: ' + e.message));
+}
+async function pasteText() {
+  try {
+    const text = await navigator.clipboard.readText();
+    insertTextAtSelection(text);
+    setStatus('貼り付けました');
+  } catch (e) {
+    setStatus('貼り付け失敗: ' + e.message);
+  }
+}
+function insertTextAtSelection(text) {
+  const sel = window.getSelection();
+  if (sel && sel.rangeCount > 0 && editor.contains(sel.anchorNode)) {
+    const range = sel.getRangeAt(0);
+    range.deleteContents();
+    const node = document.createTextNode(text);
+    range.insertNode(node);
+    // カーソルを挿入後の位置へ
+    range.setStartAfter(node);
+    range.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(range);
+  } else {
+    // 選択がなければ全体置換
+    setPlainText(text);
+  }
+}
+function tempCopy() {
+  const text = getSelectedOrAll();
+  $('temp-memo').value = text;
+  setStatus(text === getPlainText() ? '全体を一時コピーしました' : '選択範囲を一時コピーしました');
+  if ($('temp-memo-pane').style.display === 'none') toggleTempMemo();
+}
+function tempPaste() {
+  const text = $('temp-memo').value;
+  insertTextAtSelection(text);
+  setStatus('一時メモから貼り付けました');
+}
+function tempCopyAdd() {
+  const text = getSelectedOrAll();
+  if (!text) return setStatus('追加するテキストがありません');
+  const memo = $('temp-memo');
+  memo.value = memo.value ? memo.value + '\n' + text : text;
+  setStatus('一時メモの末尾に追加しました');
+  if ($('temp-memo-pane').style.display === 'none') toggleTempMemo();
+}
+function clearText() {
+  setPlainText('');
+  setStatus('クリアしました');
+}
+function applyTheme(theme) {
+  const isDark = theme === 'dark';
+  document.body.classList.toggle('theme-dark', isDark);
+  localStorage.setItem(IXN_THEME_KEY, theme);
+}
+function initTheme() {
+  const saved = localStorage.getItem(IXN_THEME_KEY);
+  const systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+  const theme = saved === 'dark' || saved === 'light' ? saved : (systemDark ? 'dark' : 'light');
+  applyTheme(theme);
+
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', e => {
+    if (!localStorage.getItem(IXN_THEME_KEY)) {
+      applyTheme(e.matches ? 'dark' : 'light');
+    }
+  });
+}
+window.addEventListener('DOMContentLoaded', () => {
+  initTheme();
+  populateSelect('convert-select', getConvertPlugins());
+  populateSelect('grep-select', getGrepPlugins());
+  setStatus('読み込み完了');
+});
+$('msgbox-modal').addEventListener('click', e => {
+  if (e.target === $('msgbox-modal')) closeFlagModal();
+});
+let currentMemoSlot = 'A';
+let memoSaveTimer = null;
+let memoDirty = false;
+function openMemoDialog() {
+  $('memo-modal').classList.add('active');
+  loadMemoSlot(currentMemoSlot);
+  updateMemoButtons();
+}
+function closeMemoDialog() {
+  if (memoSaveTimer) {
+    clearTimeout(memoSaveTimer);
+    memoSaveTimer = null;
+  }
+  saveMemoSlot(currentMemoSlot);
+  memoDirty = false;
+  $('memo-modal').classList.remove('active');
+}
+function switchMemo(slot) {
+  if (slot === currentMemoSlot) return;
+  saveMemoSlot(currentMemoSlot);
+  currentMemoSlot = slot;
+  loadMemoSlot(slot);
+  updateMemoButtons();
+}
+function saveMemoSlot(slot) {
+  localStorage.setItem(IXN_MEMO_PREFIX + slot, $('memo-text').value);
+}
+function loadMemoSlot(slot) {
+  const saved = localStorage.getItem(IXN_MEMO_PREFIX + slot);
+  $('memo-text').value = saved !== null ? saved : '';
+}
+function updateMemoButtons() {
+  ['A', 'B', 'C', 'D', 'E'].forEach(s => {
+    const btn = $('memo-btn-' + s.toLowerCase());
+    if (!btn) return;
+    btn.className = (s === currentMemoSlot) ? 'small' : 'secondary small';
+  });
+}
+function clearCurrentMemo() {
+  if (!confirm(`メモ ${currentMemoSlot} の内容をクリアしますか？`)) return;
+  $('memo-text').value = '';
+  saveMemoSlot(currentMemoSlot);
+  setStatus(`メモ ${currentMemoSlot} をクリアしました`);
+}
+function scheduleMemoSave() {
+  memoDirty = true;
+  if (memoSaveTimer) return;
+  memoSaveTimer = setTimeout(() => {
+    if (memoDirty) {
+      saveMemoSlot(currentMemoSlot);
+      memoDirty = false;
+    }
+    memoSaveTimer = null;
+  }, 60 * 1000);
+}
+// 入力時オートセーブ
+$('memo-text').addEventListener('input', scheduleMemoSave);
+// モーダル外クリックで閉じる（既存のフラグモーダルと同じパターン）
+$('memo-modal').addEventListener('click', e => {
+  if (e.target === $('memo-modal')) closeMemoDialog();
+});
+function toggleTempMemo() {
+  const pane = $('temp-memo-pane');
+  pane.style.display = pane.style.display === 'none' ? 'flex' : 'none';
+  if (pane.style.display === 'flex') {
+    $('temp-memo').focus();
+  }
+  toggleMainMenu(); // メニューを閉じる場合
+}
+function selectAll() {
+  const range = document.createRange();
+  range.selectNodeContents(editor);
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+  toggleMainMenu();
+}
+function toggleToolbar() {
+  const toolbar = document.querySelector('.toolbar');
+  const btn = $('toolbar-collapse');
+  const collapsed = toolbar.classList.toggle('collapsed');
+  btn.textContent = collapsed ? '▼' : '▲';
+}
+const TEMP_MEMO_SIZES = ['33vh', '50vh', '3.5em'];
+let tempMemoSizeIndex = 2;
+function cycleTempMemoSize() {
+  tempMemoSizeIndex = (tempMemoSizeIndex + 1) % TEMP_MEMO_SIZES.length;
+  const pane = $('temp-memo-pane');
+  pane.style.height = TEMP_MEMO_SIZES[tempMemoSizeIndex];
+  const btn = $('temp-memo-size');
+  btn.textContent = tempMemoSizeIndex === 2 ? '▲' : '▼';
+}
+async function loadSample() {
+  toggleMainMenu();
+  const msg = `サンプル小説「goblin_ixn01.txt()」
+『転生者ゴブリン初の貴族を目指します』を読み込みます。
+
+・現在の編集内容は上書きされます
+・保存されていない変更は失われます
+
+読み込みますか？`;
+  if (!confirm(msg)) return;
+
+  try {
+    const res = await fetch('goblin_ixn01.txt');
+    if (!res.ok) throw new Error('取得失敗');
+    const text = await res.text();
+    setPlainText(text);
+    setStatus('サンプル小説を読み込みました');
+  } catch (e) {
+    setStatus('サンプル読み込みエラー: ' + e.message);
+  }
+}
+function goToIndex() {
+  toggleMainMenu();
+  if (confirm('編集内容は保存されません。indexへ移動しますか？')) {
+    location.href = 'index.html';
+  }
+}
+</script>
+</body>
+</html>

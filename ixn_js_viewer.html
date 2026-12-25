@@ -1,0 +1,482 @@
+﻿<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>IXN簡易ビューワー</title>
+<!--
+   original author: syuribox
+   License by CC0 (Public Domain)
+ -->
+<link rel="icon" href="ixn-icon.png">
+<style>
+  :root {
+    --bg: #f8f8f8;
+    --fg: #080808;
+    --card: #fff;
+    --border: #ddd;
+    --accent: #0066cc;
+    --muted: #888;
+    --font-family: "Yu Gothic", "Meiryo", "Hiragino Sans", "Hiragino Kaku Gothic ProN", sans-serif;
+    --font-size: 1.05em;
+    --highlight: #ffff66;
+  }
+  body.dark {
+    --bg: #2a2a2a;
+    --fg: #e0e0e0;
+    --card: #000000;
+    --border: #444;
+    --accent: #66aaff;
+    --muted: #aaa;
+    --highlight: #cc8800;
+  }
+  body.paper {
+    --bg: #f7f3e9;
+    --fg: #3a3328;
+    --card: #fdfaf3;
+    --border: #e0d6c2;
+    --accent: #8b5e3c;
+    --muted: #8a7a66;
+    --highlight: #ffe8a0;
+  }
+  body.aqua {
+    --bg: #e8f4f8;
+    --fg: #1a3a4a;
+    --card: #f4fafc;
+    --border: #c5dde6;
+    --accent: #1a7a9c;
+    --muted: #6a8a98;
+    --highlight: #b3e5fc;
+  }
+  body.navy {
+    --bg: #0f1c2e;
+    --fg: #d0d8e8;
+    --card: #1a2a42;
+    --border: #2a4060;
+    --accent: #7eb8e0;
+    --muted: #8aa0c0;
+    --highlight: #c07830;
+  }
+  body.serif {
+    --font-family: "Yu Mincho", "Hiragino Mincho ProN", "Hiragino Mincho Pro", serif;
+  }
+  body { font-family: var(--font-family); margin: 0; background: var(--bg); color: var(--fg); transition: background .2s, color .2s; }
+  #app { max-width: 800px; margin: 0 auto; padding: 20px; }
+  h1 { font-size: 1.6em; border-bottom: 2px solid var(--muted); padding-bottom: 8px; }
+  .meta, #toc, #viewer, #search-area { background: var(--card); padding: 15px; border-radius: 8px; margin-bottom: 20px; box-shadow: 0 1px 4px rgba(0,0,0,.1); border: 1px solid var(--border); }
+  .synopsis, .body, .preface, .afterword { white-space: pre-wrap; line-height: 1.8; font-size: var(--font-size); }
+  .tags { margin-top: 10px; }
+  .tag { display: inline-block; background: var(--border); padding: 2px 8px; margin: 2px; border-radius: 4px; font-size: 0.9em; }
+  #toc ul { list-style: none; padding-left: 0; }
+  #toc li { margin: 6px 0; }
+  #toc a { text-decoration: none; color: var(--accent); }
+  #toc a:hover { text-decoration: underline; }
+  .chapter { font-weight: bold; margin-top: 12px; color: var(--muted); }
+  .nav { margin: 15px 0; text-align: center; }
+  .nav button { padding: 8px 16px; margin: 0 5px; font-size: 1em; cursor: pointer; min-width: 100px; background: var(--card); color: var(--fg); border: 1px solid var(--border); border-radius: 4px; }
+  .nav button:disabled { background: var(--border); color: var(--muted); cursor: default; }
+  .episode-title { font-size: 1.4em; font-weight: bold; margin-bottom: 15px; }
+  #filearea { text-align: center; padding: 40px; background: var(--card); border-radius: 8px; margin-bottom: 20px; border: 1px solid var(--border); }
+  #status { color: var(--muted); margin-top: 10px; }
+  .hidden { display: none !important; }
+  #settings-btn { position: fixed; top: 12px; right: 12px; z-index: 100; padding: 8px 12px; background: var(--card); color: var(--fg); border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
+  #settings-panel { position: fixed; top: 50px; right: 12px; z-index: 99; background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 15px; min-width: 220px; box-shadow: 0 4px 12px rgba(0,0,0,.2); display: none; }
+  #settings-panel.show { display: block; }
+  #settings-panel label { display: block; margin: 10px 0 4px; font-size: 0.9em; }
+  #settings-panel select, #settings-panel button { width: 100%; padding: 6px; margin-bottom: 6px; }
+  .page-info { color: var(--muted); font-size: 0.9em; margin: 8px 0; text-align: center; }
+  hr { border: none; border-top: 1px solid var(--border); margin: 1.2em 0; }
+
+  ruby { ruby-position: over; }
+  rt { font-size: 0.6em; }
+  .bouten {
+    text-emphasis: "・";
+    -webkit-text-emphasis: "・";
+    text-emphasis-position: over right;
+    -webkit-text-emphasis-position: over right;
+  }
+
+  #search-toggle { margin-top: 10px; }
+  #search-form { margin-bottom: 10px; }
+  #search-form input[type="text"] { width: 70%; padding: 6px; }
+  #search-form button { padding: 6px 12px; }
+  .search-result { margin-bottom: 15px; }
+  .search-result h3 { margin: 0 0 8px; font-size: 1.1em; }
+  .search-result .hit-line { font-family: monospace; font-size: 0.95em; margin: 4px 0; padding: 2px 0; border-bottom: 1px dashed var(--border); }
+  mark { background: var(--highlight); color: inherit; padding: 0 2px; }
+
+  .chapter-normal { color: var(--fg); font-weight: bold; margin-bottom: 8px; }
+  .chapter-continue { color: var(--muted); font-weight: normal; margin-bottom: 8px; font-size: 0.95em; }
+
+  #footer {
+    text-align: center;
+    padding: 20px 0 30px;
+    color: var(--muted);
+    font-size: 0.85em;
+  }
+</style>
+</head>
+<body>
+<button id="settings-btn">設定</button>
+<div id="settings-panel">
+  <label>テーマ</label>
+  <select id="theme">
+    <option value="light">ライト</option>
+    <option value="dark">ダーク</option>
+    <option value="paper">紙</option>
+    <option value="aqua">水色</option>
+    <option value="navy">ネイビー</option>
+  </select>
+  <label>フォント</label>
+  <select id="font">
+    <option value="gothic">ゴシック</option>
+    <option value="serif">明朝</option>
+  </select>
+  <label>文字サイズ</label>
+  <select id="fontsize">
+    <option value="0.9em">小</option>
+    <option value="1em">小中</option>
+    <option value="1.05em" selected>中</option>
+    <option value="1.15em">中大</option>
+    <option value="1.3em">大</option>
+  </select>
+  <button id="close-settings">閉じる</button>
+</div>
+
+<div id="app">
+  <div style="margin: 4px 0 8px; font-size:14px;"><a href="index.html">[index]</a></div>
+  <div id="filearea">
+    <input type="file" id="file" accept=".txt" />
+    <div id="status">IXN形式のtxtファイルを選択してください</div>
+  </div>
+
+  <div id="content" class="hidden">
+    <div id="meta-area">
+      <div class="meta" id="meta"></div>
+      <div id="toc"></div>
+      <div id="search-toggle">
+        <button id="open-search">本文検索</button>
+      </div>
+    </div>
+    <div id="search-area" class="hidden">
+      <div id="search-form">
+        <input type="text" id="search-input" placeholder="検索文字列" />
+        <button id="do-search">検索</button>
+        <button id="close-search">閉じる</button>
+      </div>
+      <div id="search-results"></div>
+    </div>
+    <div id="viewer" class="hidden">
+      <div class="nav" id="nav-top"></div>
+      <div id="episode"></div>
+      <div class="nav" id="nav-bottom"></div>
+    </div>
+  </div>
+</div>
+
+<div id="footer">IXN Simple Viewer</div>
+
+<script>
+const fileInput = document.getElementById('file');
+const status = document.getElementById('status');
+const content = document.getElementById('content');
+const metaArea = document.getElementById('meta-area');
+const metaEl = document.getElementById('meta');
+const tocEl = document.getElementById('toc');
+const viewerEl = document.getElementById('viewer');
+const episodeEl = document.getElementById('episode');
+const navTop = document.getElementById('nav-top');
+const navBottom = document.getElementById('nav-bottom');
+const searchArea = document.getElementById('search-area');
+const openSearchBtn = document.getElementById('open-search');
+const closeSearchBtn = document.getElementById('close-search');
+const searchInput = document.getElementById('search-input');
+const doSearchBtn = document.getElementById('do-search');
+const searchResults = document.getElementById('search-results');
+
+const settingsBtn = document.getElementById('settings-btn');
+const settingsPanel = document.getElementById('settings-panel');
+const themeSel = document.getElementById('theme');
+const fontSel = document.getElementById('font');
+const fontsizeSel = document.getElementById('fontsize');
+const closeSettings = document.getElementById('close-settings');
+
+let novel = { title: '', catchphrase: '', synopsis: '', tags: '', episodes: [] };
+let currentIndex = -1;
+
+const themeClasses = ['dark', 'paper', 'aqua', 'navy'];
+
+settingsBtn.onclick = () => settingsPanel.classList.toggle('show');
+closeSettings.onclick = () => settingsPanel.classList.remove('show');
+
+themeSel.onchange = () => {
+  themeClasses.forEach(c => document.body.classList.remove(c));
+  const v = themeSel.value;
+  if (v !== 'light') document.body.classList.add(v);
+};
+fontSel.onchange = () => document.body.classList.toggle('serif', fontSel.value === 'serif');
+fontsizeSel.onchange = () => document.documentElement.style.setProperty('--font-size', fontsizeSel.value);
+
+openSearchBtn.onclick = () => {
+  searchArea.classList.remove('hidden');
+  searchInput.focus();
+};
+closeSearchBtn.onclick = () => {
+  searchArea.classList.add('hidden');
+  searchResults.innerHTML = '';
+};
+
+doSearchBtn.onclick = doSearch;
+searchInput.addEventListener('keydown', e => {
+  if (e.key === 'Enter') doSearch();
+});
+
+fileInput.addEventListener('change', e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    try {
+      parseIXN(ev.target.result);
+      renderMetaAndToc();
+      showTocView();
+      content.classList.remove('hidden');
+      status.textContent = '';
+      searchArea.classList.add('hidden');
+    } catch (err) {
+      status.textContent = '読み込みエラー: ' + err.message;
+      content.classList.add('hidden');
+    }
+  };
+  reader.readAsText(file, 'UTF-8');
+});
+
+function parseIXN(text) {
+  novel = { title: '', catchphrase: '', synopsis: '', tags: '', episodes: [] };
+  const lines = text.replaceAll(/\r\n/g, '\n').replaceAll(/\r/g, '\n').split('\n');
+  let currentField = '', currentValue = [], currentEpisode = null, currentChapter = '';
+
+  function flushField() {
+    if (!currentField) return;
+    const value = currentValue.join('\n').replace(/\n+$/, '');
+    if (currentField === 'タイトル') novel.title = value;
+    else if (currentField === 'キャッチコピー') novel.catchphrase = value;
+    else if (currentField === 'あらすじ') novel.synopsis = value;
+    else if (currentField === 'タグ') novel.tags = value;
+    else if (currentField === '章タイトル') {
+      currentChapter = value;
+    } else if (currentField === '話タイトル') {
+      if (currentEpisode) novel.episodes.push(currentEpisode);
+      currentEpisode = { chapter: currentChapter, title: value, body: '', reserve: '', preface: '', afterword: '' };
+    } else if (currentField === '予約投稿' && currentEpisode) currentEpisode.reserve = value;
+    else if (currentField === '前書き' && currentEpisode) currentEpisode.preface = value;
+    else if (currentField === '後書き' && currentEpisode) currentEpisode.afterword = value;
+    else if (currentField === '本文' && currentEpisode) currentEpisode.body = value;
+    currentValue = [];
+  }
+
+  for (let line of lines) {
+    const m = line.match(/^【■(.+?)】$/);
+    if (m) { flushField(); currentField = m[1]; continue; }
+    if (currentField) currentValue.push(line);
+  }
+  flushField();
+  if (currentEpisode) novel.episodes.push(currentEpisode);
+  if (!novel.title) throw new Error('タイトルが見つかりません');
+}
+
+function processMarkup(text) {
+  if (!text) return '';
+
+  // フィールドエスケープを復元
+  text = text.replace(/^\\【■(.+?)】$/gm, '【■$1】');
+
+  // 先にルビを処理
+  text = text.replace(/[|｜]([^《|｜]+)《([^》|｜]+)》/g, '<ruby>$1<rt>$2</rt></ruby>');
+
+  // 傍点（中にルビがある場合は前後だけ傍点を適用）
+  text = text.replace(/《《([^》\t\n]+)》》/g, (match, content) => {
+    // すでにrubyタグがある場合は、それを分割して前後に傍点を付ける
+    const parts = content.split(/(<ruby>.*?<\/ruby>)/g);
+    return parts.map(part => {
+      if (part.startsWith('<ruby>')) {
+        return part; // ルビ部分はそのまま
+      } else if (part) {
+        return `<span class="bouten">${part}</span>`;
+      }
+      return '';
+    }).join('');
+  });
+
+  // エスケープ解除
+  text = text.replace(/[|｜]《/g, '《');
+
+  return text;
+}
+
+function renderMetaAndToc() {
+  let metaHtml = `<h1>${escapeHtml(novel.title)}</h1>`;
+  if (novel.catchphrase) metaHtml += `<p><strong>${escapeHtml(novel.catchphrase)}</strong></p>`;
+  if (novel.synopsis) metaHtml += `<div class="synopsis">${processMarkup(escapeHtml(novel.synopsis))}</div>`;
+  if (novel.tags) {
+    metaHtml += '<div class="tags">';
+    novel.tags.split(/\s+/).filter(t => t).forEach(t => metaHtml += `<span class="tag">${escapeHtml(t)}</span>`);
+    metaHtml += '</div>';
+  }
+  metaEl.innerHTML = metaHtml;
+
+  let tocHtml = '<h2>目次</h2><ul>';
+  let lastChapter = '';
+  novel.episodes.forEach((ep, idx) => {
+    if (ep.chapter && ep.chapter !== lastChapter) {
+      tocHtml += `<li class="chapter">${escapeHtml(ep.chapter)}</li>`;
+      lastChapter = ep.chapter;
+    }
+    tocHtml += `<li><a href="#" data-index="${idx}">${escapeHtml(ep.title)}</a></li>`;
+  });
+  tocHtml += '</ul>';
+  tocEl.innerHTML = tocHtml;
+  tocEl.querySelectorAll('a').forEach(a => a.addEventListener('click', e => {
+    e.preventDefault();
+    showEpisode(parseInt(a.dataset.index));
+  }));
+}
+
+function showTocView() {
+  metaArea.classList.remove('hidden');
+  viewerEl.classList.add('hidden');
+  currentIndex = -1;
+  window.scrollTo(0, 0);
+}
+
+function isFirstInChapter(index) {
+  if (index === 0) return true;
+  const curr = novel.episodes[index].chapter;
+  if (!curr) return false;
+  const prev = novel.episodes[index - 1].chapter;
+  return curr !== prev;
+}
+
+function showEpisode(index) {
+  if (index < 0 || index >= novel.episodes.length) return;
+  currentIndex = index;
+  const ep = novel.episodes[index];
+  const total = novel.episodes.length;
+  const pageNum = index + 1;
+
+  metaArea.classList.add('hidden');
+  viewerEl.classList.remove('hidden');
+  searchArea.classList.add('hidden');
+
+  let html = '';
+  if (ep.chapter) {
+    const isFirst = isFirstInChapter(index);
+    const cls = isFirst ? 'chapter-normal' : 'chapter-continue';
+    html += `<div class="${cls}">${escapeHtml(ep.chapter)}</div>`;
+  }
+  html += `<div class="episode-title">${escapeHtml(ep.title)}</div>`;
+  html += `<div class="page-info">${pageNum} / ${total}`;
+  if (ep.reserve) html += `　予約: ${escapeHtml(ep.reserve)}`;
+  html += `</div>`;
+
+  if (ep.preface) {
+    html += `<div class="body">${processMarkup(escapeHtml(ep.preface))}</div>`;
+    html += `<hr>`;
+  }
+
+  html += `<div class="body">${processMarkup(escapeHtml(ep.body))}</div>`;
+
+  if (ep.afterword) {
+    html += `<hr>`;
+    html += `<div class="body">${processMarkup(escapeHtml(ep.afterword))}</div>`;
+  }
+
+  html += `<div class="page-info">${pageNum} / ${total}</div>`;
+  episodeEl.innerHTML = html;
+
+  const navHtml = buildNav(index);
+  navTop.innerHTML = navHtml;
+  navBottom.innerHTML = navHtml;
+  bindNavButtons(index);
+  window.scrollTo(0, 0);
+}
+
+function buildNav(index) {
+  const isFirst = index <= 0;
+  const isLast = index >= novel.episodes.length - 1;
+  return `
+    <button class="prev" ${isFirst ? 'disabled' : ''}>← 前の話</button>
+    <button class="tocbtn">目次へ</button>
+    <button class="next" ${isLast ? 'disabled' : ''}>次の話 →</button>
+  `;
+}
+
+function bindNavButtons(index) {
+  document.querySelectorAll('.prev').forEach(btn => btn.onclick = () => { if (index > 0) showEpisode(index - 1); });
+  document.querySelectorAll('.next').forEach(btn => btn.onclick = () => { if (index < novel.episodes.length - 1) showEpisode(index + 1); });
+  document.querySelectorAll('.tocbtn').forEach(btn => btn.onclick = showTocView);
+}
+
+function doSearch() {
+  const query = searchInput.value.trim();
+  if (!query) {
+    searchResults.innerHTML = '<p>検索文字列を入力してください</p>';
+    return;
+  }
+
+  const MAX_HITS = 1000;
+  let hitCount = 0;
+  let html = '';
+  let truncated = false;
+
+  novel.episodes.forEach((ep, epIdx) => {
+    if (truncated) return;
+    const lines = ep.body.split('\n');
+    const hits = [];
+    lines.forEach((line, lineIdx) => {
+      if (hitCount >= MAX_HITS) {
+        truncated = true;
+        return;
+      }
+      if (line.includes(query)) {
+        hits.push({ lineNum: lineIdx + 1, text: line });
+        hitCount++;
+      }
+    });
+
+    if (hits.length > 0) {
+      html += `<div class="search-result">`;
+      html += `<h3>${escapeHtml(ep.title)} <small>(${hits.length}件)</small></h3>`;
+      hits.forEach(h => {
+        const escaped = escapeHtml(h.text);
+        const highlighted = escaped.replaceAll(new RegExp(escapeRegExp(query), 'g'), '<mark>$&</mark>');
+        html += `<div class="hit-line">${h.lineNum}: ${highlighted}</div>`;
+      });
+      html += `</div>`;
+    }
+  });
+
+  if (hitCount === 0) {
+    html = '<p>ヒットなし</p>';
+  } else if (truncated) {
+    html += `<p style="color:var(--muted);">※ 1000件で打ち切りました</p>`;
+  } else {
+    html += `<p style="color:var(--muted);">計 ${hitCount} 件</p>`;
+  }
+
+  searchResults.innerHTML = html;
+}
+
+const escapeRegExp = (str) => {
+  if (typeof RegExp.escape === 'function') {
+    return RegExp.escape(str);
+  }
+  return str.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&');
+};
+
+function escapeHtml(str) {
+  if (!str) return '';
+  return str.replaceAll(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+}
+</script>
+</body>
+</html>
