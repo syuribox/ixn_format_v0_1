@@ -10,6 +10,9 @@
 　　ver0.1 ： ixn_format_memo_v0_1.txt
 　それぞれご覧ください。
 
+　サイト　githubioで公開されています。
+　https://syuribox.github.io/ixn_format_v0_1/
+
 # 命名規則
 
 ## 第一分類
