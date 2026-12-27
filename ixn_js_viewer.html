@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>IXN簡易ビューアー</title>
+<title>IXN簡易ビューワー</title>
 <!--
    original author: syuribox
    License by CC0 (Public Domain)
@@ -61,8 +61,10 @@
     --font-family: "Yu Mincho", "Hiragino Mincho ProN", "Hiragino Mincho Pro", serif;
   }
   body { font-family: var(--font-family); margin: 0; background: var(--bg); color: var(--fg); transition: background .2s, color .2s; }
-  #app { max-width: 800px; margin: 0 auto; padding: 20px; }
+  #app { max-width: 800px; margin: 0 auto; padding: 10px; }
   h1 { font-size: 1.6em; border-bottom: 2px solid var(--muted); padding-bottom: 8px; }
+  .file-button { background: var(--accent, #0066cc); color: white; padding: 10px; margin: 4px; border-radius: 4px; }
+  .file-name { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; margin: 4px;}
   .meta, #toc, #viewer, #search-area { background: var(--card); padding: 15px; border-radius: 8px; margin-bottom: 20px; box-shadow: 0 1px 4px rgba(0,0,0,.1); border: 1px solid var(--border); }
   .synopsis, .body, .preface, .afterword { white-space: pre-wrap; line-height: 1.8; font-size: var(--font-size); }
   .tags { margin-top: 10px; }
@@ -72,8 +74,8 @@
   #toc a { text-decoration: none; color: var(--accent); }
   #toc a:hover { text-decoration: underline; }
   .chapter { font-weight: bold; margin-top: 12px; color: var(--muted); }
-  .nav { margin: 15px 0; text-align: center; }
-  .nav button { padding: 8px 16px; margin: 0 5px; font-size: 1em; cursor: pointer; min-width: 100px; background: var(--card); color: var(--fg); border: 1px solid var(--border); border-radius: 4px; }
+   .nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 12px 0; }
+  .nav button { flex: 1 1 auto; min-width: 80px; max-width: 140px; margin: 0; padding: 8px; font-size: 0.95em; background: var(--card); color: var(--fg); border: 1px solid var(--border); border-radius: 4px; }
   .nav button:disabled { background: var(--border); color: var(--muted); cursor: default; }
   .episode-title { font-size: 1.4em; font-weight: bold; margin-bottom: 15px; }
   #filearea { text-align: center; padding: 40px; background: var(--card); border-radius: 8px; margin-bottom: 20px; border: 1px solid var(--border); }
@@ -146,7 +148,11 @@
 <div id="app">
   <div style="margin: 4px 0 8px; font-size:14px;"><a href="index.html">[index]</a></div>
   <div id="filearea">
-    <input type="file" id="file" accept=".txt" />
+    <label class="file-label">
+      <input type="file" id="file" accept=".txt,.ixn" style="display:none;">
+      <span class="file-button">ファイルを選択</span>
+      <span class="file-name" id="file-name">選択されていません</span>
+    </label>
     <div id="status">IXN形式のtxtファイルを選択してください</div>
   </div>
 
@@ -234,6 +240,8 @@ searchInput.addEventListener('keydown', e => {
 fileInput.addEventListener('change', e => {
   const file = e.target.files[0];
   if (!file) return;
+  const name = e.target.files[0]?.name || '選択されていません';
+  document.getElementById('file-name').textContent = name;
   const reader = new FileReader();
   reader.onload = ev => {
     try {
