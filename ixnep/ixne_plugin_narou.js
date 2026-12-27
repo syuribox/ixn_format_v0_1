@@ -87,66 +87,83 @@
       tags: '',
       episodes: []
     };
-
-    const firstEpMatch = text.match(/\n-{10,30} エピソード\d+開始 -{10,30}\n/);
-    const firstOldEpMatch = text.match(/\n-{10,30} 第\d+部分開始 -{10,30}\n/);
-    const metaText = firstEpMatch
-      ? text.substring(0, firstEpMatch.index)
-      : (firstOldEpMatch ? text.substring(0, firstOldEpMatch.index) : text);
-
-    result.ncode = extractBlock(metaText, '\n【Nコード】\n', ['\n【タイトル】\n', '\n【作者名】\n', '\n【種別】\n']).trim();
-    result.title = extractBlock(metaText, '\n【タイトル】\n', [
+    // まずメタ情報を抽出（全体から）
+    result.ncode = extractBlock(text, '\n【Nコード】\n', ['\n【タイトル】\n', '\n【作者名】\n', '\n【種別】\n']).trim();
+    result.title = extractBlock(text, '\n【タイトル】\n', [
       '\n【作者名】\n', '\n【種別】\n', '\n【完結設定】\n', '\n【年齢制限】\n',
       '\n【ジャンル】\n', '\n【作品に含まれる要素】\n', '\n【キーワード】\n', '\n【あらすじ】\n'
     ]).trim();
-    result.synopsis = trimEnd(extractBlock(metaText, '\n【あらすじ】\n', [
+    const syubetsu = extractBlock(text, '\n【種別】\n', [
+      '\n【完結設定】\n', '\n【年齢制限】\n', '\n【ジャンル】\n', '\n【あらすじ】\n'
+    ]).trim();
+    result.synopsis = trimEnd(extractBlock(text, '\n【あらすじ】\n', [
       '\n【掲載エピソード数】\n', '\n【掲載部分数】\n', '\n【初回掲載日時】\n',
       '\n【最終掲載日時】\n', '\n【感想受付】\n', '\n【レビュー受付】\n',
       '\n【評価受付】\n', '\n【開示設定】\n', '\n【評価】\n', '\n【収益情報】\n',
-      '-------------------------'
+      '-------------------------', '\n【本文】\n'
     ]));
-    result.tags = extractBlock(metaText, '\n【キーワード】\n', [
+    result.tags = extractBlock(text, '\n【キーワード】\n', [
       '\n【あらすじ】\n', '\n【掲載エピソード数】\n', '\n【初回掲載日時】\n'
     ]).trim();
-
-    const epRegex = firstEpMatch
-      ? /\n-{10,30} エピソード\d+開始 -{10,30}(?=\n)/g
-      : /\n-{10,30} 第\d+部分開始 -{10,30}(?=\n)/g;
-
-    const parts = text.split(epRegex);
-    for (let i = 1; i < parts.length; i++) {
-      const epText = parts[i];
-      const ep = { chapter: '', title: '', preface: '', body: '', afterword: '' };
-
-      const chMatch = epText.match(/\n【第(\d+)章】\n([^\n]+)/);
-      if (chMatch) ep.chapter = chMatch[2];
-
-      ep.title = trimEnd(extractBlock(epText, '\n【エピソードタイトル】\n', [
-        '\n【前書き】\n', '\n【本文】\n', '\n【後書き】\n', '\n【リアクション】\n'
-      ]));
-      if (!ep.title) {
-        ep.title = trimEnd(extractBlock(epText, '\n【サブタイトル】\n', [
-          '\n【前書き】\n', '\n【本文】\n', '\n【後書き】\n', '\n【リアクション】\n'
-        ]));
-      }
-
-      const preface = extractBlock(epText, '\n【前書き】\n', [
+    const isShort = syubetsu.includes('短編');
+    if (isShort) {
+      // ===== 短編モード =====
+      const ep = {
+        chapter: '',
+        title: result.title || '（無題）',
+        preface: '',
+        body: '',
+        afterword: ''
+      };
+      const preface = extractBlock(text, '\n【前書き】\n', [
         '\n【本文】\n', '\n【後書き】\n', '\n【リアクション】\n', '-------------------------', '\n【免責事項】\n'
       ]);
       if (preface) ep.preface = trimEnd(preface);
-
-      ep.body = extractBlock(epText, '\n【本文】\n', [
+      ep.body = extractBlock(text, '\n【本文】\n', [
         '\n【後書き】\n', '\n【リアクション】\n', '-------------------------', '\n【免責事項】\n'
       ]);
-
-      const after = extractBlock(epText, '\n【後書き】\n', [
+      const after = extractBlock(text, '\n【後書き】\n', [
         '\n【リアクション】\n', '-------------------------', '\n【免責事項】\n'
       ]);
       if (after) ep.afterword = trimEnd(after);
-
-      if (ep.title || ep.body) result.episodes.push(ep);
+      if (ep.body || ep.preface || ep.afterword) {
+        result.episodes.push(ep);
+      }
+    } else {
+      // ===== 連載モード（従来通り） =====
+      const firstEpMatch = text.match(/\n-{10,30} エピソード\d+開始 -{10,30}\n/);
+      const firstOldEpMatch = text.match(/\n-{10,30} 第\d+部分開始 -{10,30}\n/);
+      const epRegex = firstEpMatch
+        ? /\n-{10,30} エピソード\d+開始 -{10,30}(?=\n)/g
+        : /\n-{10,30} 第\d+部分開始 -{10,30}(?=\n)/g;
+      const parts = text.split(epRegex);
+      for (let i = 1; i < parts.length; i++) {
+        const epText = parts[i];
+        const ep = { chapter: '', title: '', preface: '', body: '', afterword: '' };
+        const chMatch = epText.match(/\n【第(\d+)章】\n([^\n]+)/);
+        if (chMatch) ep.chapter = chMatch[2];
+        ep.title = trimEnd(extractBlock(epText, '\n【エピソードタイトル】\n', [
+          '\n【前書き】\n', '\n【本文】\n', '\n【後書き】\n', '\n【リアクション】\n'
+        ]));
+        if (!ep.title) {
+          ep.title = trimEnd(extractBlock(epText, '\n【サブタイトル】\n', [
+            '\n【前書き】\n', '\n【本文】\n', '\n【後書き】\n', '\n【リアクション】\n'
+          ]));
+        }
+        const preface = extractBlock(epText, '\n【前書き】\n', [
+          '\n【本文】\n', '\n【後書き】\n', '\n【リアクション】\n', '-------------------------', '\n【免責事項】\n'
+        ]);
+        if (preface) ep.preface = trimEnd(preface);
+        ep.body = extractBlock(epText, '\n【本文】\n', [
+          '\n【後書き】\n', '\n【リアクション】\n', '-------------------------', '\n【免責事項】\n'
+        ]);
+        const after = extractBlock(epText, '\n【後書き】\n', [
+          '\n【リアクション】\n', '-------------------------', '\n【免責事項】\n'
+        ]);
+        if (after) ep.afterword = trimEnd(after);
+        if (ep.title || ep.body) result.episodes.push(ep);
+      }
     }
-
     return result;
   }
 

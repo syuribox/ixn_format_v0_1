@@ -91,7 +91,7 @@
 
     const flush = () => {
       if (currentEpisode) {
-        currentEpisode.body = bodyLines.join('\n').replace(/\n+$/, '').trim();
+        currentEpisode.body = bodyLines.join('\n').replace(/\n+$/, '').replace(/\n+$/, '');;
         if (currentEpisode.title || currentEpisode.body) {
           result.items.push(currentEpisode);
         }
@@ -218,7 +218,7 @@
       reserve: '',
       complete: false,
       preface: '',
-      body: bodyLines.join('\n').replace(/\n+$/, '').trim(),
+      body: bodyLines.join('\n').replace(/\n+$/, ''),
       afterword: ''
     };
   }
