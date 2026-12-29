@@ -91,7 +91,7 @@
 
     const flush = () => {
       if (currentEpisode) {
-        currentEpisode.body = bodyLines.join('\n').replace(/\n+$/, '').replace(/\n+$/, '');;
+        currentEpisode.body = bodyLines.join('\n').replace(/\n+$/, '');
         if (currentEpisode.title || currentEpisode.body) {
           result.items.push(currentEpisode);
         }
