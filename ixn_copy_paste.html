@@ -1,0 +1,161 @@
+﻿<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>IXN投稿支援ツール</title>
+<style>
+  :root {
+    --bg: #f5f5f5;
+    --fg: #222;
+    --card: #fff;
+    --border: #ddd;
+    --accent: #0066cc;
+    --active: #e6f3ff;
+    --muted: #666;
+  }
+  body { font-family: "Yu Gothic", "Meiryo", sans-serif; margin: 0; background: var(--bg); color: var(--fg); }
+  #app { max-width: 960px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 1.4em; border-bottom: 2px solid #ccc; padding-bottom: 6px; }
+  .file-area { background: var(--card); padding: 20px; border-radius: 8px; margin-bottom: 20px; text-align: center; border: 1px solid var(--border); }
+  .file-button { background: var(--accent); color: #fff; padding: 10px 16px; border-radius: 4px; cursor: pointer; display: inline-block; }
+  #status { margin-top: 12px; color: var(--muted); min-height: 1.2em; }
+  #list { display: flex; flex-direction: column; gap: 8px; }
+  .row {
+    display: grid;
+    grid-template-columns: 110px 1fr 80px;
+    gap: 8px;
+    align-items: stretch;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px;
+    transition: background .15s;
+  }
+  .row.active { background: var(--active); border-color: var(--accent); }
+  .label { font-weight: bold; font-size: 0.95em; align-self: center; color: #333; }
+  .content { font-size: 0.95em; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
+  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .two-col > div { padding: 4px 6px; background: #fafafa; border-radius: 4px; min-height: 1.4em; }
+  .copy-btn {
+    background: #28a745; color: #fff; border: none; border-radius: 4px; cursor: pointer;
+    font-size: 0.9em; padding: 6px 0; align-self: center;
+  }
+  .copy-btn:hover { background: #218838; }
+  .copy-btn:active { transform: scale(0.98); }
+</style>
+</head>
+<body>
+<div id="app">
+  <h1>IXN投稿支援ツール</h1>
+  <div class="file-area">
+    <label class="file-button">
+      ファイルを選択
+      <input type="file" id="file" accept=".txt,.ixn,.ixz,.zip" style="display:none;">
+    </label>
+    <div id="status">IXN / IXZ / ZIP / TXT を選択してください</div>
+  </div>
+  <div id="list"></div>
+</div>
+
+<script src="thirdparty/jszip.min.js"></script>
+<script src="lib/ixn_util.js"></script>
+<script src="lib/ixn_format.js"></script>
+<script>
+const fileInput = document.getElementById('file');
+const statusEl = document.getElementById('status');
+const listEl = document.getElementById('list');
+let activeRow = null;
+
+function escapeHtml(s) {
+  return (s || '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+}
+
+function getFirstLast(text) {
+  if (!text) return { first: '', last: '' };
+  const lines = text.split(/\r?\n/);
+  const nonEmpty = lines.map(l => l.trimEnd()).filter(l => l.trim() !== '');
+  if (nonEmpty.length === 0) return { first: '', last: '' };
+  if (nonEmpty.length === 1) return { first: nonEmpty[0], last: '' };
+  return { first: nonEmpty[0], last: nonEmpty[nonEmpty.length - 1] };
+}
+
+function makeRow(label, fullText, isBody = false) {
+  const row = document.createElement('div');
+  row.className = 'row';
+  const labelEl = document.createElement('div');
+  labelEl.className = 'label';
+  labelEl.textContent = label;
+  const contentEl = document.createElement('div');
+  contentEl.className = 'content';
+  if (isBody) {
+    const { first, last } = getFirstLast(fullText);
+    contentEl.innerHTML = `<div class="two-col"><div>${escapeHtml(first) || '（空）'}</div><div>${escapeHtml(last) || '（空）'}</div></div>`;
+  } else {
+    contentEl.textContent = fullText || '（空）';
+  }
+  const btn = document.createElement('button');
+  btn.className = 'copy-btn';
+  btn.textContent = 'コピー';
+  btn.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(fullText || '');
+      if (activeRow) activeRow.classList.remove('active');
+      row.classList.add('active');
+      activeRow = row;
+      statusEl.textContent = `コピーしました: ${label}`;
+    } catch (e) {
+      statusEl.textContent = 'コピーに失敗しました';
+    }
+  };
+  row.append(labelEl, contentEl, btn);
+  return row;
+}
+
+fileInput.addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  statusEl.textContent = '読み込み中...';
+  listEl.innerHTML = '';
+  activeRow = null;
+  try {
+    let text;
+    const name = file.name.toLowerCase();
+    if (name.endsWith('.zip') || name.endsWith('.ixz')) {
+      const zip = await JSZip.loadAsync(file);
+      const files = Object.keys(zip.files).filter(n => !zip.files[n].dir);
+      let target = files.find(n => n === 'ixn_v0_1.txt' || n.endsWith('/ixn_v0_1.txt'));
+      if (!target) target = files.find(n => !n.includes('/') && n.toLowerCase().endsWith('.txt'));
+      if (!target) throw new Error('ZIP内にIXNテキストが見つかりません');
+      text = await zip.file(target).async('text');
+    } else {
+      text = await file.text();
+    }
+    const data = ixnFormat.parse(text);
+    listEl.appendChild(makeRow('タイトル', data.title || ''));
+    if (data.synopsis && data.synopsis.trim()) {
+      listEl.appendChild(makeRow('あらすじ', data.synopsis));
+    }
+    let epNum = 0;
+    for (const item of data.items || []) {
+      if (item.etype !== 'episode') continue;
+      epNum++;
+      // 話タイトル
+      listEl.appendChild(makeRow(`${epNum}話タイトル`, item.title || ''));
+      if (item.preface && item.preface.trim()) {
+        listEl.appendChild(makeRow(`${epNum}話前書き`, item.preface));
+      }
+      listEl.appendChild(makeRow(`${epNum}話本文`, item.body || '', true));
+      if (item.afterword && item.afterword.trim()) {
+        listEl.appendChild(makeRow(`${epNum}話あとがき`, item.afterword));
+      }
+    }
+    statusEl.textContent = `読み込み完了（${epNum}話）: ${file.name}`;
+  } catch (err) {
+    statusEl.textContent = 'エラー: ' + err.message;
+    console.error(err);
+  }
+});
+</script>
+</body>
+</html>
