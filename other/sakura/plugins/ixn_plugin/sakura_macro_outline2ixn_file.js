@@ -316,7 +316,7 @@
     var date = new Date();
     fileName = "無題" + date,getFullYear() + "-" +
       ("0" +(date.getMonth() + 1)).substr(-2) + 
-      ("0" +(date.getDate()).substr(-2) +
+      ("0" +(date.getDate())).substr(-2) +
       "_ixn.txt";
   } else {
     if (/\.txt$/.exec(fileName)){
@@ -325,7 +325,7 @@
       fileName.replace(/\.[a-zA-Z0-9_]+$/, "_ixn.txt");
     }
   }
-  fileName = Editor.FileSaveDialog(fileName);
+  fileName = Editor.FileSaveDialog(fileName, "*.txt;*.ixn");
   if ("" == fileName) {
     // dlg cancel
     return;
@@ -334,7 +334,9 @@
   var y = Editor.ExpandParameter("$y");
   Editor.SelectAll(0);
   Editor.InsText(output);
-  Editor.PutFile(fileName);
+  var utf8 = 4;
+  var fileAll = 0;
+  Editor.PutFile(fileName, utf8, fileAll);
   Editor.Undo(0);
   Editor.MoveCursor(y, x, 0);
   return;
